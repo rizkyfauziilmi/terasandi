@@ -16,6 +16,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
+    "db:reset": "docker compose exec -T postgres sh -c 'psql -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -c \"drop schema public cascade; create schema public; drop schema if exists drizzle cascade;\"' && pnpm db:migrate",
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
