@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import Link from "next/link";
 import "./globals.css";
-import { ModeToggle } from "@/components/mode-toggle";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toast";
 
@@ -35,15 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           enableSystem
           disableTransitionOnChange
         >
-          <Toaster>
-            <header className="flex items-center justify-between border-b px-4 py-2">
-              <Link href="/" className="text-sm font-medium">
-                Terasandi
-              </Link>
-              <ModeToggle />
-            </header>
-            {children}
-          </Toaster>
+          <Toaster>{children}</Toaster>
         </ThemeProvider>
       </body>
     </html>

@@ -10,16 +10,18 @@ The interface is a tool, not a landing page. White canvas, near-black ink, one n
 
 Voice: short, direct labels. Sentence case. No exclamation marks.
 
+Tagline: **Your files. Your control.** Use it on brand surfaces only: the sidebar header and auth screens. It states the privacy promise; it is not a marketing headline inside the drive.
+
 ## Product surfaces
 
-| Surface        | Primary need                                                     | Components                                           |
-| -------------- | ---------------------------------------------------------------- | ---------------------------------------------------- |
-| Drive browser  | Find a file fast; switch list/grid; multi-select; drag to upload | Table/list, breadcrumb, toolbar, checkbox, dropdown, empty state |
-| Upload         | See progress, retry a failure, know what happens on conflict     | Progress, toast, dialog, alert                       |
-| File preview   | Open without losing place; download and share from here          | Dialog/sheet, button group, dropdown menu             |
-| Sharing        | Create a link, set expiry and permission, copy it                | Dialog, select, switch, input group, toast            |
-| Storage quota  | Know how full the drive is before uploading                      | Progress, card, alert                                |
-| Account        | Sign in, onboarding, sessions, delete account                    | Field, input group, card, alert dialog               |
+| Surface       | Primary need                                                     | Components                                                       |
+| ------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Drive browser | Find a file fast; switch list/grid; multi-select; drag to upload | Table/list, breadcrumb, toolbar, checkbox, dropdown, empty state |
+| Upload        | See progress, retry a failure, know what happens on conflict     | Progress, toast, dialog, alert                                   |
+| File preview  | Open without losing place; download and share from here          | Dialog/sheet, button group, dropdown menu                        |
+| Sharing       | Create a link, set expiry and permission, copy it                | Dialog, select, switch, input group, toast                       |
+| Storage quota | Know how full the drive is before uploading                      | Progress, card, alert                                            |
+| Account       | Sign in, onboarding, sessions, delete account                    | Field, input group, card, alert dialog                           |
 
 Two densities coexist: compact rows for the file list (32px row height) and comfortable cards for sharing and settings (16px padding).
 
@@ -34,20 +36,20 @@ Rules for this domain:
 
 All colors are CSS variables in `src/app/globals.css`. Use the token, never a raw value.
 
-| Role                         | Light                          | Dark                           | Use                                    |
-| ---------------------------- | ------------------------------ | ------------------------------ | -------------------------------------- |
-| `background`                 | `oklch(1 0 0)`                 | `oklch(0.17 0.015 258)`        | Page canvas                            |
-| `foreground`                 | `oklch(0.18 0.02 258)`         | `oklch(0.97 0.005 258)`        | Body text                              |
-| `card` / `card-foreground`   | `oklch(1 0 0)` / same as fg    | `oklch(0.215 0.02 258)` / fg   | Panels, form containers                |
-| `popover` / `-foreground`    | `oklch(1 0 0)` / same as fg    | `oklch(0.215 0.02 258)` / fg   | Menus, selects, dialogs                |
-| `primary` / `-foreground`    | `oklch(0.5 0.16 258)` / `oklch(0.985 0.002 258)` | `oklch(0.72 0.14 255)` / `oklch(0.19 0.02 258)` | Primary action, checked control |
-| `secondary` / `-foreground`  | `oklch(0.965 0.01 258)`        | `oklch(0.27 0.025 258)`        | Secondary action                       |
-| `muted` / `muted-foreground` | `oklch(0.965 0.008 258)` / `oklch(0.52 0.02 258)` | `oklch(0.27 0.02 258)` / `oklch(0.72 0.02 258)` | Disabled fills, helper text |
-| `accent` / `-foreground`     | `oklch(0.95 0.025 258)` / `oklch(0.25 0.04 258)` | `oklch(0.3 0.03 258)` / `oklch(0.97 0.005 258)` | Hover fill, highlighted menu row |
-| `destructive`                | `oklch(0.577 0.245 27.325)`    | `oklch(0.704 0.191 22.216)`    | Errors, delete actions                 |
-| `border`                     | `oklch(0.9 0.012 258)`         | `oklch(1 0 0 / 10%)`           | Hairlines, dividers                    |
-| `input`                      | `oklch(0.9 0.012 258)`         | `oklch(1 0 0 / 15%)`           | Field borders                          |
-| `ring`                       | `oklch(0.58 0.14 258)`         | `oklch(0.62 0.12 255)`         | Focus ring                             |
+| Role                         | Light                                             | Dark                                            | Use                              |
+| ---------------------------- | ------------------------------------------------- | ----------------------------------------------- | -------------------------------- |
+| `background`                 | `oklch(1 0 0)`                                    | `oklch(0.17 0.015 258)`                         | Page canvas                      |
+| `foreground`                 | `oklch(0.18 0.02 258)`                            | `oklch(0.97 0.005 258)`                         | Body text                        |
+| `card` / `card-foreground`   | `oklch(1 0 0)` / same as fg                       | `oklch(0.215 0.02 258)` / fg                    | Panels, form containers          |
+| `popover` / `-foreground`    | `oklch(1 0 0)` / same as fg                       | `oklch(0.215 0.02 258)` / fg                    | Menus, selects, dialogs          |
+| `primary` / `-foreground`    | `oklch(0.5 0.16 258)` / `oklch(0.985 0.002 258)`  | `oklch(0.72 0.14 255)` / `oklch(0.19 0.02 258)` | Primary action, checked control  |
+| `secondary` / `-foreground`  | `oklch(0.965 0.01 258)`                           | `oklch(0.27 0.025 258)`                         | Secondary action                 |
+| `muted` / `muted-foreground` | `oklch(0.965 0.008 258)` / `oklch(0.52 0.02 258)` | `oklch(0.27 0.02 258)` / `oklch(0.72 0.02 258)` | Disabled fills, helper text      |
+| `accent` / `-foreground`     | `oklch(0.95 0.025 258)` / `oklch(0.25 0.04 258)`  | `oklch(0.3 0.03 258)` / `oklch(0.97 0.005 258)` | Hover fill, highlighted menu row |
+| `destructive`                | `oklch(0.577 0.245 27.325)`                       | `oklch(0.704 0.191 22.216)`                     | Errors, delete actions           |
+| `border`                     | `oklch(0.9 0.012 258)`                            | `oklch(1 0 0 / 10%)`                            | Hairlines, dividers              |
+| `input`                      | `oklch(0.9 0.012 258)`                            | `oklch(1 0 0 / 15%)`                            | Field borders                    |
+| `ring`                       | `oklch(0.58 0.14 258)`                            | `oklch(0.62 0.12 255)`                          | Focus ring                       |
 
 Brand direction: a calm, trustworthy blue on a cool near-white canvas. Blue signals storage and reliability without the corporate coldness of pure grey. Dark mode is a deep blue-black, not pure black.
 
@@ -71,11 +73,11 @@ Rules:
 
 ## Typography
 
-| Token         | Value                     | Use                       |
-| ------------- | ------------------------- | ------------------------- |
-| `--font-sans` | Geist (`next/font`)       | All UI text               |
-| `--font-mono` | Geist Mono                | Code, token names, numbers |
-| `--font-heading` | Geist                  | Card titles, section heads |
+| Token            | Value               | Use                        |
+| ---------------- | ------------------- | -------------------------- |
+| `--font-sans`    | Geist (`next/font`) | All UI text                |
+| `--font-mono`    | Geist Mono          | Code, token names, numbers |
+| `--font-heading` | Geist               | Card titles, section heads |
 
 Scale in use: `text-xs` 12px labels, `text-sm` 14px body and controls, `text-base` 16px card titles, `text-2xl` 24px section display. Line height stays Tailwind default; headings use `leading-snug`.
 
@@ -83,13 +85,13 @@ Rules: body copy at 14px or larger. Muted text only for secondary information, n
 
 ## Shapes and elevation
 
-| Token          | Value                   | Use                          |
-| -------------- | ----------------------- | ---------------------------- |
-| `--radius`     | `0.625rem` (10px)       | Base radius                  |
-| `--radius-sm`  | 6px                     | Badges, small controls       |
-| `--radius-md`  | 8px                     | Inputs, buttons              |
-| `--radius-lg`  | 10px                    | Default component radius     |
-| `--radius-xl`  | 14px                    | Cards, dialog shells         |
+| Token         | Value             | Use                      |
+| ------------- | ----------------- | ------------------------ |
+| `--radius`    | `0.625rem` (10px) | Base radius              |
+| `--radius-sm` | 6px               | Badges, small controls   |
+| `--radius-md` | 8px               | Inputs, buttons          |
+| `--radius-lg` | 10px              | Default component radius |
+| `--radius-xl` | 14px              | Cards, dialog shells     |
 
 Elevation is a hairline, not a shadow: cards use `ring-1 ring-foreground/10`; popovers use `shadow-md` plus `ring-1 ring-foreground/10`; dialogs use `ring-1 ring-foreground/10`. No layered drop shadows.
 
@@ -103,12 +105,12 @@ Breakpoints: mobile-first. Auth screens are single column, centered, max width `
 
 Installed: `button`, `card`, `field`, `input`, `input-group`, `label`, `separator`, `textarea`, `toast`.
 
-| Component  | Rules                                                                                  |
-| ---------- | -------------------------------------------------------------------------------------- |
-| Button     | One primary action per view. Sizes `xs`–`lg`, `icon` variants for icon-only.            |
-| Card       | `CardHeader` + `CardDescription` + `CardContent`; no bare `CardContent` dumps.           |
-| Field      | Use `FieldGroup` + `Field` + `FieldLabel`; errors via `FieldError`, `aria-invalid` on control. |
-| InputGroup | `InputGroupInput` / `InputGroupTextarea` inside; `InputGroupAddon` for icons and buttons. |
+| Component  | Rules                                                                                           |
+| ---------- | ----------------------------------------------------------------------------------------------- |
+| Button     | One primary action per view. Sizes `xs`–`lg`, `icon` variants for icon-only.                    |
+| Card       | `CardHeader` + `CardDescription` + `CardContent`; no bare `CardContent` dumps.                  |
+| Field      | Use `FieldGroup` + `Field` + `FieldLabel`; errors via `FieldError`, `aria-invalid` on control.  |
+| InputGroup | `InputGroupInput` / `InputGroupTextarea` inside; `InputGroupAddon` for icons and buttons.       |
 | Toast      | Call `notifySuccess` / `notifyError` / `notifyInfo` / `notifyWarning` from `src/lib/notify.ts`. |
 
 Required next, in build order:
