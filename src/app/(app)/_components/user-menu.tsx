@@ -7,8 +7,10 @@ import { useTheme } from "next-themes";
 
 import { authClient } from "@/lib/auth-client";
 import { getInitials } from "@/lib/initials";
+import { isAdmin } from "@/lib/is-admin";
 import { notifyError } from "@/lib/notify";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -28,6 +30,7 @@ export function UserMenu() {
 
   const name = session?.user.name ?? "Account";
   const email = session?.user.email ?? "";
+  const isAdminUser = isAdmin(session?.user.role);
   const isDark = resolvedTheme === "dark";
 
   async function handleLogout() {
@@ -64,8 +67,9 @@ export function UserMenu() {
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuGroup>
           <DropdownMenuLabel>
-            <span className="block truncate text-sm text-foreground">
-              {name}
+            <span className="flex items-center gap-2 text-sm text-foreground">
+              <span className="truncate">{name}</span>
+              {isAdminUser ? <Badge variant="default">Admin</Badge> : null}
             </span>
             {email ? (
               <span className="block truncate font-normal">{email}</span>

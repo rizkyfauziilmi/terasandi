@@ -2,18 +2,30 @@
 
 import {
   CircleCheckIcon,
-  ClockIcon,
   KeyRoundIcon,
   MoreHorizontalIcon,
+  ShieldCheckIcon,
   UserCogIcon,
   UserMinusIcon,
   UserPlusIcon,
 } from "lucide-react";
-import { useMemo } from "react";
+import { useState } from "react";
+import useSWR from "swr";
 
 import { authClient } from "@/lib/auth-client";
 import { getInitials } from "@/lib/initials";
-import { notifyInfo, notifyWarning } from "@/lib/notify";
+import { isAdmin as hasAdminRole } from "@/lib/is-admin";
+import { notifyError, notifySuccess } from "@/lib/notify";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -35,6 +47,14 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import {
   Table,
   TableBody,
   TableCell,
@@ -43,51 +63,209 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
-type Member = {
-  email: string;
+type ManagedUser = {
   id: string;
   name: string;
-  role: "Admin" | "Member" | "Owner";
-  status: "Active" | "Invited";
+  email: string;
+  role?: string | null;
+  createdAt: Date | string;
 };
 
-const DEMO_MEMBERS: Member[] = [
-  {
-    id: "demo-admin",
-    name: "Dewi Lestari",
-    email: "dewi@terasandi.local",
-    role: "Admin",
-    status: "Active",
-  },
-  {
-    id: "demo-invited",
-    name: "Bagas Pratama",
-    email: "bagas@terasandi.local",
-    role: "Member",
-    status: "Invited",
-  },
-];
+type ConfirmAction = {
+  action: "revoke" | "remove" | "make-admin";
+  user: ManagedUser;
+};
 
 const TOAST_ID = "settings-users";
 
+function roleLabel(role?: string | null) {
+  if (!role) {
+    return "User";
+  }
+
+  return role
+    .split(",")
+    .map((value) => value.charAt(0).toUpperCase() + value.slice(1))
+    .join(", ");
+}
+
 export function SettingsView() {
   const { data: session } = authClient.useSession();
+  const currentUser = session?.user;
+  const isAdmin = hasAdminRole(currentUser?.role);
 
-  const members = useMemo<Member[]>(() => {
-    const current = session?.user
-      ? [
-          {
-            id: session.user.id,
-            name: session.user.name,
-            email: session.user.email,
-            role: "Owner" as const,
-            status: "Active" as const,
-          },
-        ]
-      : [];
+  const [createOpen, setCreateOpen] = useState(false);
+  const [resetUser, setResetUser] = useState<ManagedUser | null>(null);
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(
+    null,
+  );
+  const [pending, setPending] = useState(false);
 
-    return [...current, ...DEMO_MEMBERS];
-  }, [session]);
+  const {
+    data: users = [],
+    error,
+    isLoading: loading,
+    mutate,
+  } = useSWR<ManagedUser[]>(
+    isAdmin ? "admin/users" : null,
+    async () => {
+      const { data, error } = await authClient.admin.listUsers({
+        query: { limit: 100, sortBy: "createdAt", sortDirection: "asc" },
+      });
+
+      if (error) {
+        throw new Error(error.message ?? "Failed to load users");
+      }
+
+      return (data?.users ?? []) as ManagedUser[];
+    },
+    {
+      onError: (error: Error) => notifyError(error.message, TOAST_ID),
+    },
+  );
+
+  function refresh() {
+    void mutate();
+  }
+
+  const rootUserId = users[0]?.id;
+  const confirmTitle =
+    confirmAction?.action === "remove"
+      ? "Remove access?"
+      : confirmAction?.action === "make-admin"
+        ? "Make admin?"
+        : "Revoke sessions?";
+  const confirmDescription =
+    confirmAction?.action === "remove"
+      ? `This deletes ${confirmAction.user.name}'s account. This cannot be undone.`
+      : confirmAction?.action === "make-admin"
+        ? `${confirmAction.user.name} will get full admin access.`
+        : `All active sessions for ${confirmAction?.user.name} will be signed out.`;
+  const confirmLabel =
+    confirmAction?.action === "remove"
+      ? "Remove access"
+      : confirmAction?.action === "make-admin"
+        ? "Make admin"
+        : "Revoke sessions";
+
+  async function handleCreate(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const name = String(form.get("name") ?? "").trim();
+    const email = String(form.get("email") ?? "").trim();
+    const password = String(form.get("password") ?? "");
+
+    setPending(true);
+    const { error } = await authClient.admin.createUser({
+      name,
+      email,
+      password,
+      role: "user",
+    });
+    setPending(false);
+
+    if (error) {
+      notifyError(error.message ?? "Failed to create user", TOAST_ID);
+      return;
+    }
+
+    notifySuccess(`${name} can now sign in.`, TOAST_ID);
+    setCreateOpen(false);
+    refresh();
+  }
+
+  async function handleResetPassword(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!resetUser) {
+      return;
+    }
+
+    const form = new FormData(event.currentTarget);
+    const newPassword = String(form.get("newPassword") ?? "");
+    const confirmPassword = String(form.get("confirmPassword") ?? "");
+
+    if (newPassword !== confirmPassword) {
+      notifyError("Passwords do not match", TOAST_ID);
+      return;
+    }
+
+    setPending(true);
+    const { error } = await authClient.admin.setUserPassword({
+      userId: resetUser.id,
+      newPassword,
+    });
+    setPending(false);
+
+    if (error) {
+      notifyError(error.message ?? "Failed to reset password", TOAST_ID);
+      return;
+    }
+
+    notifySuccess(`Password reset for ${resetUser.name}.`, TOAST_ID);
+    setResetUser(null);
+  }
+
+  async function handleRoleChange(user: ManagedUser, role: "admin" | "user") {
+    const { error } = await authClient.admin.setRole({
+      userId: user.id,
+      role,
+    });
+
+    if (error) {
+      notifyError(error.message ?? "Failed to change role", TOAST_ID);
+      return;
+    }
+
+    notifySuccess(`${user.name} is now ${role}.`, TOAST_ID);
+    refresh();
+  }
+
+  async function handleRevokeSessions(user: ManagedUser) {
+    const { error } = await authClient.admin.revokeUserSessions({
+      userId: user.id,
+    });
+
+    if (error) {
+      notifyError(error.message ?? "Failed to revoke sessions", TOAST_ID);
+      return;
+    }
+
+    notifySuccess(`Sessions revoked for ${user.name}.`, TOAST_ID);
+  }
+
+  async function handleRemove(user: ManagedUser) {
+    const { error } = await authClient.admin.removeUser({ userId: user.id });
+
+    if (error) {
+      notifyError(error.message ?? "Failed to remove user", TOAST_ID);
+      return;
+    }
+
+    notifySuccess(`${user.name} was removed.`, TOAST_ID);
+    refresh();
+  }
+
+  async function handleConfirm() {
+    const current = confirmAction;
+
+    if (!current) {
+      return;
+    }
+
+    setConfirmAction(null);
+
+    if (current.action === "revoke") {
+      await handleRevokeSessions(current.user);
+      return;
+    }
+
+    if (current.action === "make-admin") {
+      await handleRoleChange(current.user, "admin");
+      return;
+    }
+
+    await handleRemove(current.user);
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 md:p-8">
@@ -113,7 +291,7 @@ export function SettingsView() {
               <FieldLabel htmlFor="settings-name">Name</FieldLabel>
               <Input
                 id="settings-name"
-                value={session?.user.name ?? ""}
+                value={currentUser?.name ?? ""}
                 readOnly
               />
             </Field>
@@ -122,7 +300,7 @@ export function SettingsView() {
               <Input
                 id="settings-email"
                 type="email"
-                value={session?.user.email ?? ""}
+                value={currentUser?.email ?? ""}
                 readOnly
               />
             </Field>
@@ -130,131 +308,310 @@ export function SettingsView() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="border-b [.border-b]:pb-4">
-          <CardTitle>User management</CardTitle>
-          <CardDescription>People with access to this drive.</CardDescription>
-          <CardAction>
-            <Button
-              size="sm"
-              onClick={() =>
-                notifyInfo("Invitations are not connected yet.", TOAST_ID)
-              }
-            >
-              <UserPlusIcon />
-              Invite user
-            </Button>
-          </CardAction>
-        </CardHeader>
-        <CardContent className="px-0">
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead className="pl-4">Member</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead className="hidden sm:table-cell">Status</TableHead>
-                <TableHead className="w-10 pr-4">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {members.map((member) => (
-                <TableRow key={member.id} className="h-12">
-                  <TableCell className="max-w-0 pl-4">
-                    <div className="flex items-center gap-2">
-                      <Avatar size="sm">
-                        <AvatarFallback>
-                          {getInitials(member.name)}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div className="min-w-0">
-                        <div className="truncate font-medium">
-                          {member.name}
-                        </div>
-                        <div className="truncate text-xs text-muted-foreground">
-                          {member.email}
-                        </div>
-                      </div>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Badge
-                      variant={
-                        member.role === "Owner" ? "secondary" : "outline"
-                      }
-                    >
-                      {member.role}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="hidden sm:table-cell">
-                    <Badge variant="outline">
-                      {member.status === "Active" ? (
-                        <CircleCheckIcon />
-                      ) : (
-                        <ClockIcon />
-                      )}
-                      {member.status}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="w-10 pr-4">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label={`Actions for ${member.name}`}
-                          />
-                        }
-                      >
-                        <MoreHorizontalIcon />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-44">
-                        <DropdownMenuItem
-                          onClick={() =>
-                            notifyInfo(
-                              "Role changes are not connected yet.",
-                              TOAST_ID,
-                            )
-                          }
-                        >
-                          <UserCogIcon />
-                          Change role
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() =>
-                            notifyInfo(
-                              "Password resets are not connected yet.",
-                              TOAST_ID,
-                            )
-                          }
-                        >
-                          <KeyRoundIcon />
-                          Reset password
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          variant="destructive"
-                          onClick={() =>
-                            notifyWarning(
-                              `${member.name} was not removed. User removal is not connected yet.`,
-                              TOAST_ID,
-                            )
-                          }
-                        >
-                          <UserMinusIcon />
-                          Remove access
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
+      {isAdmin ? (
+        <Card>
+          <CardHeader className="border-b [.border-b]:pb-4">
+            <CardTitle>User management</CardTitle>
+            <CardDescription>People with access to this drive.</CardDescription>
+            <CardAction>
+              <Button size="sm" onClick={() => setCreateOpen(true)}>
+                <UserPlusIcon />
+                Create user
+              </Button>
+            </CardAction>
+          </CardHeader>
+          <CardContent className="px-0">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="pl-4">Member</TableHead>
+                  <TableHead>Role</TableHead>
+                  <TableHead className="hidden sm:table-cell">Status</TableHead>
+                  <TableHead className="w-10 pr-4">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+              </TableHeader>
+              <TableBody>
+                {loading ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={4}
+                      className="h-16 pl-4 text-muted-foreground"
+                    >
+                      Loading users...
+                    </TableCell>
+                  </TableRow>
+                ) : error ? (
+                  <TableRow>
+                    <TableCell
+                      colSpan={4}
+                      className="h-16 pl-4 text-muted-foreground"
+                    >
+                      Failed to load users.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  users.map((member) => {
+                    const memberIsAdmin = hasAdminRole(member.role);
+                    const isSelf = member.id === currentUser?.id;
+                    const isRoot = member.id === rootUserId;
+
+                    return (
+                      <TableRow key={member.id} className="h-12">
+                        <TableCell className="max-w-0 pl-4">
+                          <div className="flex items-center gap-2">
+                            <Avatar size="sm">
+                              <AvatarFallback>
+                                {getInitials(member.name)}
+                              </AvatarFallback>
+                            </Avatar>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="truncate font-medium">
+                                  {member.name}
+                                </span>
+                                {isRoot ? (
+                                  <Badge variant="default">Root</Badge>
+                                ) : null}
+                                {isSelf ? (
+                                  <Badge variant="outline">You</Badge>
+                                ) : null}
+                              </div>
+                              <div className="truncate text-xs text-muted-foreground">
+                                {member.email}
+                              </div>
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant={memberIsAdmin ? "secondary" : "outline"}
+                          >
+                            {memberIsAdmin ? (
+                              <ShieldCheckIcon />
+                            ) : (
+                              <UserCogIcon />
+                            )}
+                            {roleLabel(member.role)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="hidden sm:table-cell">
+                          <Badge variant="outline">
+                            <CircleCheckIcon />
+                            Active
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="w-10 pr-4">
+                          <DropdownMenu>
+                            <DropdownMenuTrigger
+                              render={
+                                <Button
+                                  variant="ghost"
+                                  size="icon-xs"
+                                  aria-label={`Actions for ${member.name}`}
+                                />
+                              }
+                            >
+                              <MoreHorizontalIcon />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-48">
+                              {!isRoot ? (
+                                <DropdownMenuItem
+                                  onClick={() => {
+                                    if (memberIsAdmin) {
+                                      void handleRoleChange(member, "user");
+                                      return;
+                                    }
+
+                                    setConfirmAction({
+                                      action: "make-admin",
+                                      user: member,
+                                    });
+                                  }}
+                                  disabled={isSelf}
+                                >
+                                  <UserCogIcon />
+                                  Make {memberIsAdmin ? "user" : "admin"}
+                                </DropdownMenuItem>
+                              ) : null}
+                              <DropdownMenuItem
+                                onClick={() => setResetUser(member)}
+                              >
+                                <KeyRoundIcon />
+                                Reset password
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  setConfirmAction({
+                                    action: "revoke",
+                                    user: member,
+                                  })
+                                }
+                                disabled={isSelf}
+                              >
+                                <UserMinusIcon />
+                                Revoke sessions
+                              </DropdownMenuItem>
+                              {!isRoot ? (
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onClick={() =>
+                                    setConfirmAction({
+                                      action: "remove",
+                                      user: member,
+                                    })
+                                  }
+                                  disabled={isSelf}
+                                >
+                                  <UserMinusIcon />
+                                  Remove access
+                                </DropdownMenuItem>
+                              ) : null}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      ) : null}
+
+      <Sheet open={createOpen} onOpenChange={setCreateOpen}>
+        <SheetContent side="right">
+          <SheetHeader>
+            <SheetTitle>Create user</SheetTitle>
+            <SheetDescription>
+              The new user signs in with this email and password.
+            </SheetDescription>
+          </SheetHeader>
+          <form
+            onSubmit={handleCreate}
+            className="flex flex-1 flex-col justify-between gap-6 px-4"
+          >
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="create-name">Name</FieldLabel>
+                <Input id="create-name" name="name" required />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="create-email">Email</FieldLabel>
+                <Input
+                  id="create-email"
+                  name="email"
+                  type="email"
+                  autoComplete="off"
+                  required
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="create-password">Password</FieldLabel>
+                <Input
+                  id="create-password"
+                  name="password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+              </Field>
+            </FieldGroup>
+            <SheetFooter>
+              <Button type="submit" disabled={pending}>
+                {pending ? "Creating..." : "Create user"}
+              </Button>
+            </SheetFooter>
+          </form>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={resetUser !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setResetUser(null);
+          }
+        }}
+      >
+        <SheetContent side="right">
+          <SheetHeader>
+            <SheetTitle>Reset password</SheetTitle>
+            <SheetDescription>
+              Set a new password for {resetUser?.name}.
+            </SheetDescription>
+          </SheetHeader>
+          <form
+            onSubmit={handleResetPassword}
+            className="flex flex-1 flex-col justify-between gap-6 px-4"
+          >
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="reset-password">New password</FieldLabel>
+                <Input
+                  id="reset-password"
+                  name="newPassword"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="reset-confirm-password">
+                  Confirm password
+                </FieldLabel>
+                <Input
+                  id="reset-confirm-password"
+                  name="confirmPassword"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+              </Field>
+            </FieldGroup>
+            <SheetFooter>
+              <Button type="submit" disabled={pending}>
+                {pending ? "Saving..." : "Reset password"}
+              </Button>
+            </SheetFooter>
+          </form>
+        </SheetContent>
+      </Sheet>
+
+      <AlertDialog
+        open={confirmAction !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setConfirmAction(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirmTitle}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDescription}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant={
+                confirmAction?.action === "remove" ? "destructive" : "default"
+              }
+              onClick={handleConfirm}
+            >
+              {confirmLabel}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -5,7 +5,6 @@ import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
-import { authClient } from "@/lib/auth-client";
 import { notifyError, notifySuccess } from "@/lib/notify";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,6 +26,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import { createFirstAdmin } from "../actions";
 import { onboardingSchema, type OnboardingValues } from "./onboarding-schema";
 
 const TOAST_ID = "/onboarding";
@@ -40,15 +40,11 @@ export function OnboardingForm() {
     defaultValues: { email: "", password: "", confirmPassword: "" },
   });
 
-  async function onSubmit({ email, password }: OnboardingValues) {
-    const { error } = await authClient.signUp.email({
-      email,
-      password,
-      name: email.split("@")[0],
-    });
+  async function onSubmit(values: OnboardingValues) {
+    const result = await createFirstAdmin(values);
 
-    if (error) {
-      notifyError(error.message ?? "Failed to create account", TOAST_ID);
+    if (result.error) {
+      notifyError(result.error, TOAST_ID);
       return;
     }
 
