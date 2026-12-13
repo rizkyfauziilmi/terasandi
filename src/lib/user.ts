@@ -6,19 +6,28 @@ export type SessionUser = typeof authClient.$Infer.Session.user;
 
 type UserLike =
   | Partial<
-      Pick<SessionUser, "id" | "name" | "username" | "email" | "image" | "role">
+      Pick<
+        SessionUser,
+        | "id"
+        | "name"
+        | "username"
+        | "displayUsername"
+        | "email"
+        | "image"
+        | "role"
+      >
     >
   | null
   | undefined;
 
 export function parseUser(user: UserLike) {
   const name = user?.name?.trim() || "Account";
-  const username = user?.username ?? null;
+  const displayUsername = user?.displayUsername || user?.username || null;
 
   return {
     id: user?.id ?? null,
     name,
-    username,
+    displayUsername,
     email: user?.email ?? "",
     image: user?.image ?? null,
     role: user?.role ?? null,

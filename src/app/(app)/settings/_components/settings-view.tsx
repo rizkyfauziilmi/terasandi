@@ -140,7 +140,6 @@ export function SettingsView() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const parsed = createUserSchema.safeParse({
-      name: String(form.get("name") ?? ""),
       email: String(form.get("email") ?? ""),
       username: String(form.get("username") ?? ""),
       password: String(form.get("password") ?? ""),
@@ -154,11 +153,11 @@ export function SettingsView() {
       return;
     }
 
-    const { name, email, username, password } = parsed.data;
+    const { email, username, password } = parsed.data;
 
     setPending(true);
     const { error } = await authClient.admin.createUser({
-      name,
+      name: username,
       email,
       password,
       role: "user",
@@ -304,7 +303,7 @@ export function SettingsView() {
               <FieldLabel htmlFor="settings-username">Username</FieldLabel>
               <Input
                 id="settings-username"
-                value={currentUser.username ?? ""}
+                value={currentUser.displayUsername ?? ""}
                 readOnly
               />
             </Field>
@@ -383,7 +382,8 @@ export function SettingsView() {
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
                                 <span className="truncate font-medium">
-                                  {memberUser.name}
+                                  {memberUser.displayUsername ??
+                                    memberUser.name}
                                 </span>
                                 {isRoot ? (
                                   <Badge variant="default">Root</Badge>
@@ -393,10 +393,6 @@ export function SettingsView() {
                                 ) : null}
                               </div>
                               <div className="truncate text-xs text-muted-foreground">
-                                {memberUser.username}
-                                {memberUser.username && memberUser.email
-                                  ? " · "
-                                  : null}
                                 {memberUser.email}
                               </div>
                             </div>
@@ -514,10 +510,6 @@ export function SettingsView() {
             className="flex flex-1 flex-col justify-between gap-6 px-4"
           >
             <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="create-name">Name</FieldLabel>
-                <Input id="create-name" name="name" required />
-              </Field>
               <Field>
                 <FieldLabel htmlFor="create-username">Username</FieldLabel>
                 <Input
