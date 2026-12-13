@@ -6,9 +6,8 @@ import { LogOutIcon, SettingsIcon, SunMoonIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 
 import { authClient } from "@/lib/auth-client";
-import { getInitials } from "@/lib/initials";
-import { isAdmin } from "@/lib/is-admin";
 import { notifyError } from "@/lib/notify";
+import { parseUser } from "@/lib/user";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,9 +27,14 @@ export function UserMenu() {
   const { data: session } = authClient.useSession();
   const { resolvedTheme, setTheme } = useTheme();
 
-  const name = session?.user.name ?? "Account";
-  const email = session?.user.email ?? "";
-  const isAdminUser = isAdmin(session?.user.role);
+  const {
+    name,
+    username,
+    email,
+    image,
+    initials,
+    isAdmin: isAdminUser,
+  } = parseUser(session?.user);
   const isDark = resolvedTheme === "dark";
 
   async function handleLogout() {
@@ -58,10 +62,8 @@ export function UserMenu() {
         }
       >
         <Avatar>
-          {session?.user.image ? (
-            <AvatarImage src={session.user.image} alt={name} />
-          ) : null}
-          <AvatarFallback>{getInitials(name)}</AvatarFallback>
+          {image ? <AvatarImage src={image} alt={name} /> : null}
+          <AvatarFallback>{initials}</AvatarFallback>
         </Avatar>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
@@ -71,6 +73,9 @@ export function UserMenu() {
               <span className="truncate">{name}</span>
               {isAdminUser ? <Badge variant="default">Admin</Badge> : null}
             </span>
+            {username ? (
+              <span className="block truncate font-normal">{username}</span>
+            ) : null}
             {email ? (
               <span className="block truncate font-normal">{email}</span>
             ) : null}

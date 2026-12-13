@@ -36,14 +36,23 @@ export function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const form = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: "", password: "" },
+    defaultValues: { identifier: "", password: "" },
   });
 
   async function onSubmit(values: LoginValues) {
-    const { error } = await authClient.signIn.email(values);
+    const identifier = values.identifier.trim();
+    const { error } = identifier.includes("@")
+      ? await authClient.signIn.email({
+          email: identifier,
+          password: values.password,
+        })
+      : await authClient.signIn.username({
+          username: identifier,
+          password: values.password,
+        });
 
     if (error) {
-      notifyError(error.message ?? "Invalid email or password", TOAST_ID);
+      notifyError(error.message ?? "Invalid credentials", TOAST_ID);
       return;
     }
 
@@ -63,18 +72,19 @@ export function LoginForm() {
         <form onSubmit={form.handleSubmit(onSubmit)}>
           <FieldGroup>
             <Controller
-              name="email"
+              name="identifier"
               control={form.control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="login-email">Email</FieldLabel>
+                  <FieldLabel htmlFor="login-identifier">
+                    Email or username
+                  </FieldLabel>
                   <InputGroup>
                     <InputGroupInput
                       {...field}
-                      id="login-email"
-                      type="email"
-                      placeholder="you@example.com"
-                      autoComplete="email"
+                      id="login-identifier"
+                      placeholder="you@example.com or username"
+                      autoComplete="username"
                       aria-invalid={fieldState.invalid}
                     />
                   </InputGroup>

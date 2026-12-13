@@ -28,6 +28,7 @@ export async function createFirstAdmin(values: OnboardingValues) {
         password: parsed.data.password,
         name: parsed.data.email.split("@")[0],
         role: "admin",
+        data: { username: parsed.data.username },
       },
     });
   } catch (error) {

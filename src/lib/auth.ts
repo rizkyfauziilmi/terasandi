@@ -3,6 +3,7 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { admin } from "better-auth/plugins/admin";
+import { username } from "better-auth/plugins/username";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { isAdmin } from "@/lib/is-admin";
@@ -73,5 +74,5 @@ export const auth = betterAuth({
       }
     }),
   },
-  plugins: [admin(), nextCookies()],
+  plugins: [admin(), username(), nextCookies()],
 });

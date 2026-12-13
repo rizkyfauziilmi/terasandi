@@ -13,8 +13,7 @@ import { useState } from "react";
 import useSWR from "swr";
 
 import { authClient } from "@/lib/auth-client";
-import { getInitials } from "@/lib/initials";
-import { isAdmin as hasAdminRole } from "@/lib/is-admin";
+import { parseUser } from "@/lib/user";
 import { notifyError, notifySuccess } from "@/lib/notify";
 import {
   AlertDialog,
@@ -62,19 +61,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-
-type ManagedUser = {
-  id: string;
-  name: string;
-  email: string;
-  role?: string | null;
-  createdAt: Date | string;
-};
-
-type ConfirmAction = {
-  action: "revoke" | "remove" | "make-admin";
-  user: ManagedUser;
-};
+import { createUserSchema, resetPasswordSchema } from "./settings-schema";
+import type { ConfirmAction, ManagedUser, UserRole } from "./settings-types";
 
 const TOAST_ID = "settings-users";
 
@@ -91,8 +79,8 @@ function roleLabel(role?: string | null) {
 
 export function SettingsView() {
   const { data: session } = authClient.useSession();
-  const currentUser = session?.user;
-  const isAdmin = hasAdminRole(currentUser?.role);
+  const currentUser = parseUser(session?.user);
+  const isAdmin = currentUser.isAdmin;
 
   const [createOpen, setCreateOpen] = useState(false);
   const [resetUser, setResetUser] = useState<ManagedUser | null>(null);
@@ -151,9 +139,22 @@ export function SettingsView() {
   async function handleCreate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const name = String(form.get("name") ?? "").trim();
-    const email = String(form.get("email") ?? "").trim();
-    const password = String(form.get("password") ?? "");
+    const parsed = createUserSchema.safeParse({
+      name: String(form.get("name") ?? ""),
+      email: String(form.get("email") ?? ""),
+      username: String(form.get("username") ?? ""),
+      password: String(form.get("password") ?? ""),
+    });
+
+    if (!parsed.success) {
+      notifyError(
+        parsed.error.issues[0]?.message ?? "Invalid user details",
+        TOAST_ID,
+      );
+      return;
+    }
+
+    const { name, email, username, password } = parsed.data;
 
     setPending(true);
     const { error } = await authClient.admin.createUser({
@@ -161,6 +162,7 @@ export function SettingsView() {
       email,
       password,
       role: "user",
+      data: { username },
     });
     setPending(false);
 
@@ -181,13 +183,20 @@ export function SettingsView() {
     }
 
     const form = new FormData(event.currentTarget);
-    const newPassword = String(form.get("newPassword") ?? "");
-    const confirmPassword = String(form.get("confirmPassword") ?? "");
+    const parsed = resetPasswordSchema.safeParse({
+      newPassword: String(form.get("newPassword") ?? ""),
+      confirmPassword: String(form.get("confirmPassword") ?? ""),
+    });
 
-    if (newPassword !== confirmPassword) {
-      notifyError("Passwords do not match", TOAST_ID);
+    if (!parsed.success) {
+      notifyError(
+        parsed.error.issues[0]?.message ?? "Invalid password",
+        TOAST_ID,
+      );
       return;
     }
+
+    const { newPassword } = parsed.data;
 
     setPending(true);
     const { error } = await authClient.admin.setUserPassword({
@@ -205,7 +214,7 @@ export function SettingsView() {
     setResetUser(null);
   }
 
-  async function handleRoleChange(user: ManagedUser, role: "admin" | "user") {
+  async function handleRoleChange(user: ManagedUser, role: UserRole) {
     const { error } = await authClient.admin.setRole({
       userId: user.id,
       role,
@@ -289,9 +298,13 @@ export function SettingsView() {
           <FieldGroup>
             <Field>
               <FieldLabel htmlFor="settings-name">Name</FieldLabel>
+              <Input id="settings-name" value={currentUser.name} readOnly />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="settings-username">Username</FieldLabel>
               <Input
-                id="settings-name"
-                value={currentUser?.name ?? ""}
+                id="settings-username"
+                value={currentUser.username ?? ""}
                 readOnly
               />
             </Field>
@@ -300,7 +313,7 @@ export function SettingsView() {
               <Input
                 id="settings-email"
                 type="email"
-                value={currentUser?.email ?? ""}
+                value={currentUser.email}
                 readOnly
               />
             </Field>
@@ -353,8 +366,9 @@ export function SettingsView() {
                   </TableRow>
                 ) : (
                   users.map((member) => {
-                    const memberIsAdmin = hasAdminRole(member.role);
-                    const isSelf = member.id === currentUser?.id;
+                    const memberUser = parseUser(member);
+                    const memberIsAdmin = memberUser.isAdmin;
+                    const isSelf = member.id === currentUser.id;
                     const isRoot = member.id === rootUserId;
 
                     return (
@@ -363,13 +377,13 @@ export function SettingsView() {
                           <div className="flex items-center gap-2">
                             <Avatar size="sm">
                               <AvatarFallback>
-                                {getInitials(member.name)}
+                                {memberUser.initials}
                               </AvatarFallback>
                             </Avatar>
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
                                 <span className="truncate font-medium">
-                                  {member.name}
+                                  {memberUser.name}
                                 </span>
                                 {isRoot ? (
                                   <Badge variant="default">Root</Badge>
@@ -379,7 +393,11 @@ export function SettingsView() {
                                 ) : null}
                               </div>
                               <div className="truncate text-xs text-muted-foreground">
-                                {member.email}
+                                {memberUser.username}
+                                {memberUser.username && memberUser.email
+                                  ? " · "
+                                  : null}
+                                {memberUser.email}
                               </div>
                             </div>
                           </div>
@@ -393,7 +411,7 @@ export function SettingsView() {
                             ) : (
                               <UserCogIcon />
                             )}
-                            {roleLabel(member.role)}
+                            {roleLabel(memberUser.role)}
                           </Badge>
                         </TableCell>
                         <TableCell className="hidden sm:table-cell">
@@ -409,7 +427,7 @@ export function SettingsView() {
                                 <Button
                                   variant="ghost"
                                   size="icon-xs"
-                                  aria-label={`Actions for ${member.name}`}
+                                  aria-label={`Actions for ${memberUser.name}`}
                                 />
                               }
                             >
@@ -487,7 +505,8 @@ export function SettingsView() {
           <SheetHeader>
             <SheetTitle>Create user</SheetTitle>
             <SheetDescription>
-              The new user signs in with this email and password.
+              The new user signs in with this email or username, plus their
+              password.
             </SheetDescription>
           </SheetHeader>
           <form
@@ -498,6 +517,18 @@ export function SettingsView() {
               <Field>
                 <FieldLabel htmlFor="create-name">Name</FieldLabel>
                 <Input id="create-name" name="name" required />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="create-username">Username</FieldLabel>
+                <Input
+                  id="create-username"
+                  name="username"
+                  autoComplete="off"
+                  minLength={3}
+                  maxLength={30}
+                  pattern="[a-zA-Z0-9_.]+"
+                  required
+                />
               </Field>
               <Field>
                 <FieldLabel htmlFor="create-email">Email</FieldLabel>
