@@ -5,7 +5,6 @@ import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
-import { z } from "zod";
 import { authClient } from "@/lib/auth-client";
 import { notifyError, notifySuccess } from "@/lib/notify";
 import { Button } from "@/components/ui/button";
@@ -28,35 +27,20 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import { onboardingSchema, type OnboardingValues } from "./onboarding-schema";
 
 const TOAST_ID = "/onboarding";
-
-const schema = z
-  .object({
-    email: z.email("Enter a valid email address"),
-    password: z
-      .string()
-      .min(8, "Password must be at least 8 characters")
-      .max(128, "Password must be at most 128 characters"),
-    confirmPassword: z.string(),
-  })
-  .refine((data) => data.password === data.confirmPassword, {
-    message: "Passwords do not match",
-    path: ["confirmPassword"],
-  });
-
-type FormValues = z.infer<typeof schema>;
 
 export function OnboardingForm() {
   const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const form = useForm<FormValues>({
-    resolver: zodResolver(schema),
+  const form = useForm<OnboardingValues>({
+    resolver: zodResolver(onboardingSchema),
     defaultValues: { email: "", password: "", confirmPassword: "" },
   });
 
-  async function onSubmit({ email, password }: FormValues) {
+  async function onSubmit({ email, password }: OnboardingValues) {
     const { error } = await authClient.signUp.email({
       email,
       password,
@@ -69,6 +53,7 @@ export function OnboardingForm() {
     }
 
     notifySuccess("Account created. Please sign in.", TOAST_ID);
+    form.reset();
     router.replace("/login");
   }
 
