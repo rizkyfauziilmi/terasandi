@@ -383,7 +383,7 @@ export function SettingsView() {
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
                                 <span className="truncate font-medium">
-                                  {memberUser.name}
+                                  {memberUser.username ?? memberUser.name}
                                 </span>
                                 {isRoot ? (
                                   <Badge variant="default">Root</Badge>
@@ -393,10 +393,6 @@ export function SettingsView() {
                                 ) : null}
                               </div>
                               <div className="truncate text-xs text-muted-foreground">
-                                {memberUser.username}
-                                {memberUser.username && memberUser.email
-                                  ? " · "
-                                  : null}
                                 {memberUser.email}
                               </div>
                             </div>
