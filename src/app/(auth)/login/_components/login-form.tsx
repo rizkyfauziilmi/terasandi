@@ -5,7 +5,6 @@ import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
-import { z } from "zod";
 import { authClient } from "@/lib/auth-client";
 import { notifyError, notifySuccess } from "@/lib/notify";
 import { Button } from "@/components/ui/button";
@@ -28,25 +27,19 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import { loginSchema, type LoginValues } from "./login-schema";
 
 const TOAST_ID = "/login";
-
-const schema = z.object({
-  email: z.email("Enter a valid email address"),
-  password: z.string().min(1, "Enter your password"),
-});
-
-type FormValues = z.infer<typeof schema>;
 
 export function LoginForm() {
   const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
-  const form = useForm<FormValues>({
-    resolver: zodResolver(schema),
+  const form = useForm<LoginValues>({
+    resolver: zodResolver(loginSchema),
     defaultValues: { email: "", password: "" },
   });
 
-  async function onSubmit(values: FormValues) {
+  async function onSubmit(values: LoginValues) {
     const { error } = await authClient.signIn.email(values);
 
     if (error) {
@@ -55,6 +48,7 @@ export function LoginForm() {
     }
 
     notifySuccess("Signed in", TOAST_ID);
+    form.reset();
     router.replace("/");
     router.refresh();
   }
