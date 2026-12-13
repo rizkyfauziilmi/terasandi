@@ -3,6 +3,7 @@ export type ManagedUser = {
   name: string;
   email: string;
   username?: string | null;
+  displayUsername?: string | null;
   role?: string | null;
   createdAt: Date | string;
 };

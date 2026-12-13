@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 export const createUserSchema = z.object({
-  name: z.string().trim().min(1, "Enter a name").max(100),
   username: z
     .string()
     .trim()
