@@ -11,6 +11,7 @@ import { auth } from "@/lib/auth";
 import {
   FILE_MAX_SIZE_BYTES,
   FILE_MAX_SIZE_MB,
+  extensionOf,
   readResponse,
   safeMimeType,
   sanitizeFileName,
@@ -29,6 +30,16 @@ import {
 const FILE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SNIFF_BYTES = 4100;
+
+// Storage infers the object's content type from the key's extension, so keep
+// it: without one every object is stored as application/octet-stream.
+function storageKeyFor(userId: string, id: string, name: string) {
+  const extension = extensionOf(name)
+    ?.replace(/[^a-z0-9]/g, "")
+    .slice(0, 10);
+
+  return extension ? `${userId}/${id}.${extension}` : `${userId}/${id}`;
+}
 
 async function currentUserId() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -100,7 +111,7 @@ export async function createUpload(input: {
 
   await ensureBucket();
   const { url, fields } = await createUploadUrl(
-    `${userId}/${id}`,
+    storageKeyFor(userId, id, name),
     FILE_MAX_SIZE_BYTES,
   );
 
@@ -124,7 +135,8 @@ export async function completeUpload(input: {
     return { error: "Upload not found" };
   }
 
-  const storageKey = `${userId}/${input.id}`;
+  const name = sanitizeFileName(input.name);
+  const storageKey = storageKeyFor(userId, input.id, name);
   const size = await objectSize(storageKey);
 
   if (size === null || size < 1) {
@@ -136,7 +148,6 @@ export async function completeUpload(input: {
     return { error: `File is larger than ${FILE_MAX_SIZE_MB} MB` };
   }
 
-  const name = sanitizeFileName(input.name);
   const head = await readObjectHead(storageKey, SNIFF_BYTES).catch(() => null);
   const detected = head && (await fileTypeFromBuffer(head));
   const mimeType = safeMimeType(
