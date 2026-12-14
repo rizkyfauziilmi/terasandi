@@ -1,0 +1,16 @@
+.git
+.github
+.githooks
+.next
+docker-compose*.yml
+docs
+node_modules
+out
+build
+*.md
+.env*
+!.env.example
+!.env.production.example
+Dockerfile
+.dockerignore
+tsconfig.tsbuildinfo
