@@ -32,3 +32,11 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - Run all relevant tests, linters, and typechecks before finishing; report exact commands run and results.
 - Update relevant docs or tests when user-facing behavior or public APIs change.
 - Include `Closes #<issue>` in the PR body when resolving an issue.
+
+### Releases & Image Tags
+
+- `publish` in `ci.yml` tags both `ghcr.io/rizkyfauziilmi/terasandi` and `-migrator`: `latest` plus `sha-<short>` on every push to `main`, and `v<version>` plus `sha-<short>` when a git tag is pushed.
+- Cut a release by tagging the commit on `main` and pushing the tag: `git tag -a v1.2.3 -m "v1.2.3" && git push origin v1.2.3`.
+- Tag names must start with `v`, or `publish` is skipped. A tag push does not move `latest`.
+- Pin a deployment with `TERASANDI_TAG=v1.2.3` in `.env.production`, then rerun `install.sh` or `compose pull`.
+- Merge PRs by hand. Auto-merge used `GITHUB_TOKEN`, and those pushes do not start workflows, so `publish` never ran.
