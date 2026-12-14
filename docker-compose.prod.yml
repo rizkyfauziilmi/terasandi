@@ -47,6 +47,7 @@ services:
 
   # Applies pending migrations before the app starts, then exits.
   migrate:
+    image: ghcr.io/rizkyfauziilmi/terasandi-migrator:${TERASANDI_TAG:-latest}
     build:
       context: .
       target: migrator
@@ -57,6 +58,7 @@ services:
     restart: "no"
 
   app:
+    image: ghcr.io/rizkyfauziilmi/terasandi:${TERASANDI_TAG:-latest}
     build:
       context: .
       target: runner
