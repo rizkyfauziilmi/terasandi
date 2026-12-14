@@ -1,36 +1,121 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Terasandi
 
-## Getting Started
+**Your files. Your control.**
 
-First, run the development server:
+Terasandi is a self-hosted file storage app — a private alternative to Google
+Drive, OneDrive, and Dropbox. It runs on your own server, stores files in
+S3-compatible storage, and keeps account management in your hands.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Features
+
+- **Drive browser** — search, multi-select, rename, delete, and download files.
+- **Drag-and-drop uploads** — drop files on the page or in the upload dialog,
+  with per-file progress and size limits.
+- **Previews** — image, video, audio, PDF, and text files open in the browser.
+- **Private accounts** — email or username sign-in; public sign-up is disabled.
+- **First-run onboarding** — the first account becomes the root admin.
+- **User management** — admins create users, change roles, revoke sessions, and
+  remove access. The root admin cannot be demoted or removed.
+- **S3-compatible storage** — uploads and downloads go straight from the browser
+  to storage through presigned URLs; file bytes never pass through the app.
+- **Light and dark themes.**
+
+## Tech stack
+
+| Layer      | Choice                                                        |
+| ---------- | ------------------------------------------------------------- |
+| Framework  | Next.js 16 (App Router, Server Actions, Turbopack)            |
+| UI         | React 19, Tailwind CSS v4, shadcn/ui on Base UI, Lucide icons |
+| Auth       | Better Auth with the admin and username plugins               |
+| Database   | PostgreSQL with Drizzle ORM and drizzle-kit migrations        |
+| Storage    | S3-compatible object storage (MinIO in development)           |
+| Validation | Zod and React Hook Form                                       |
+
+## Requirements
+
+- Node.js >= 20.9
+- pnpm 12 (`corepack enable`)
+- Docker with Compose for Postgres and MinIO
+
+## Local development
+
+1. Install dependencies and create the environment file:
+
+   ```bash
+   pnpm install
+   cp .env.example .env
+   ```
+
+2. Set `BETTER_AUTH_SECRET` in `.env` (`openssl rand -base64 32`). The default
+   Postgres and MinIO values in `.env.example` work for local development.
+
+3. Start Postgres and MinIO, then apply migrations:
+
+   ```bash
+   pnpm db:up
+   pnpm storage:up
+   pnpm db:push
+   ```
+
+4. Start the dev server:
+
+   ```bash
+   pnpm dev
+   ```
+
+5. Open [http://localhost:3000](http://localhost:3000). With an empty database
+   you land on onboarding, where you create the first admin account.
+
+## Environment variables
+
+All variables live in `.env`; `.env.example` documents the full set.
+
+| Variable                                    | Purpose                                                               |
+| ------------------------------------------- | --------------------------------------------------------------------- |
+| `DATABASE_URL`                              | PostgreSQL connection string.                                         |
+| `BETTER_AUTH_URL`                           | Public origin of the app; also determines whether cookies are secure. |
+| `BETTER_AUTH_SECRET`                        | Signing secret for sessions. Required outside local defaults.         |
+| `BETTER_AUTH_TRUSTED_ORIGINS`               | Extra origins allowed to call the auth API, comma separated.          |
+| `S3_ENDPOINT`                               | Storage URL reachable **by the browser** (presigned URLs use it).     |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | Storage credentials.                                                  |
+| `S3_BUCKET`                                 | Bucket name; created on first upload.                                 |
+| `S3_REGION`, `S3_FORCE_PATH_STYLE`          | S3 client options (defaults suit MinIO).                              |
+| `FILE_MAX_SIZE_MB`                          | Maximum upload size.                                                  |
+
+## Scripts
+
+| Script                             | Description                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------ |
+| `pnpm dev`                         | Start the dev server.                                                                |
+| `pnpm build`                       | Production build (standalone output).                                                |
+| `pnpm start`                       | Not supported with standalone output; run `node .next/standalone/server.js` instead. |
+| `pnpm check`                       | Format check, lint, and build.                                                       |
+| `pnpm lint`                        | ESLint.                                                                              |
+| `pnpm format`                      | Format with Prettier.                                                                |
+| `pnpm db:up` / `db:down`           | Start / stop the Postgres container.                                                 |
+| `pnpm db:generate`                 | Generate a Drizzle migration from the schema.                                        |
+| `pnpm db:migrate`                  | Apply pending migrations.                                                            |
+| `pnpm db:push`                     | Push the schema directly. Local throwaway databases only; records no history.        |
+| `pnpm db:studio`                   | Open Drizzle Studio.                                                                 |
+| `pnpm storage:up` / `storage:down` | Start / stop the MinIO container.                                                    |
+| `pnpm docker:up` / `docker:down`   | Start / stop the whole compose stack.                                                |
+
+## Project structure
+
+```
+src/
+  app/
+    (app)/          Drive browser, actions, settings, file previews
+    (auth)/         Login and first-run onboarding
+    api/auth/       Better Auth route handler
+  components/       Shared UI, including shadcn/ui primitives
+  db/               Drizzle schema and client
+  lib/              Auth, storage, files, and helpers
+  proxy.ts          Session-aware route guard
+drizzle/            SQL migrations
+docs/               Deployment guides
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## License
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+No license file is included yet. Treat the code as private until one is added.

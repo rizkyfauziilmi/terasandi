@@ -37,6 +37,7 @@ import { formatBytes } from "@/lib/files";
 import { notifyError, notifySuccess } from "@/lib/notify";
 
 import { useFileDrop } from "./use-file-drop";
+import { Input } from "@/components/ui/input";
 
 type UploadStatus = "idle" | "uploading" | "done" | "error" | "rejected";
 
@@ -47,6 +48,11 @@ type PendingFile = {
   progress: number;
   error?: string;
 };
+
+// React key only. crypto.randomUUID is unavailable over plain HTTP on a LAN IP,
+// so a session counter is enough.
+let pendingId = 0;
+const nextId = () => `pending-${++pendingId}`;
 
 type UploadDialogProps = {
   open: boolean;
@@ -63,7 +69,7 @@ function toPendingFiles(
   return files.map((file) =>
     file.size < 1
       ? {
-          id: crypto.randomUUID(),
+          id: nextId(),
           file,
           status: "rejected" as const,
           progress: 0,
@@ -71,14 +77,14 @@ function toPendingFiles(
         }
       : file.size > maxFileSizeBytes
         ? {
-            id: crypto.randomUUID(),
+            id: nextId(),
             file,
             status: "rejected" as const,
             progress: 0,
             error: `File is larger than ${maxFileSizeMb} MB.`,
           }
         : {
-            id: crypto.randomUUID(),
+            id: nextId(),
             file,
             status: "idle" as const,
             progress: 0,
@@ -174,7 +180,8 @@ function EmptySelection() {
         </EmptyMedia>
         <EmptyTitle>No files selected</EmptyTitle>
         <EmptyDescription>
-          Add files from your device to upload them to My drive.
+          Drag files here or add them from your device to upload them to My
+          drive.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>
@@ -410,11 +417,11 @@ export function UploadDialog({
         <DialogHeader>
           <DialogTitle>Upload files</DialogTitle>
           <DialogDescription>
-            Add the files you want to upload, then start the upload.
+            Drag files here or add them from your device, then start the upload.
           </DialogDescription>
         </DialogHeader>
 
-        <input
+        <Input
           ref={inputRef}
           type="file"
           multiple

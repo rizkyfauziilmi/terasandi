@@ -8,6 +8,7 @@ import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { isAdmin } from "@/lib/is-admin";
 import { getRootUserId } from "@/lib/root-user";
+import { deleteObjectsByPrefix } from "@/lib/storage";
 
 type AdminGuardBody = {
   userId?: string;
@@ -29,8 +30,42 @@ function roleIncludesAdmin(role: unknown) {
   return isAdmin(typeof role === "string" ? role : null);
 }
 
+// Removing a user cascades their rows away, but the stored objects have no
+// database link, so they are cleared by prefix here. After hooks also run when
+// the endpoint returns an error, hence the success check.
+const removeUserFiles = createAuthMiddleware(async (ctx) => {
+  if (ctx.path !== "/admin/remove-user") {
+    return;
+  }
+
+  if (
+    (ctx.context.returned as { success?: boolean } | undefined)?.success !==
+    true
+  ) {
+    return;
+  }
+
+  const userId = (ctx.body as { userId?: string } | undefined)?.userId;
+
+  if (!userId) {
+    return;
+  }
+
+  await deleteObjectsByPrefix(`${userId}/`).catch((error) =>
+    ctx.context.logger.error("Could not delete files for removed user", error),
+  );
+});
+
+// Better Auth splits the env var on commas without trimming, so a space after
+// a comma would silently drop that origin. Trim it here as well.
+const trustedOrigins = (process.env.BETTER_AUTH_TRUSTED_ORIGINS ?? "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "pg", schema }),
+  trustedOrigins,
   emailAndPassword: {
     enabled: true,
     autoSignIn: false,
@@ -73,6 +108,7 @@ export const auth = betterAuth({
         });
       }
     }),
+    after: removeUserFiles,
   },
   plugins: [admin(), username(), nextCookies()],
 });
