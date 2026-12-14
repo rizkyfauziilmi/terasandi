@@ -26,7 +26,7 @@
     "docker:down": "docker compose stop",
     "docker:reset": "docker compose down --volumes && docker compose up -d && pnpm db:migrate",
     "docker:logs": "docker compose logs -f",
-    "prod:up": "docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build",
+    "prod:up": "docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build --force-recreate",
     "prod:down": "docker compose --env-file .env.production -f docker-compose.prod.yml down",
     "prod:logs": "docker compose --env-file .env.production -f docker-compose.prod.yml logs -f",
     "prod:migrate": "docker compose --env-file .env.production -f docker-compose.prod.yml run --rm migrate"
