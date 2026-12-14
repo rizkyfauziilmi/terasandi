@@ -77,6 +77,438 @@ function roleLabel(role?: string | null) {
     .join(", ");
 }
 
+type ProfileCardProps = {
+  name: string;
+  username: string | null;
+  email: string;
+};
+
+function ProfileCard({ name, username, email }: ProfileCardProps) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Profile</CardTitle>
+        <CardDescription>Details from your signed-in account.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="settings-name">Name</FieldLabel>
+            <Input id="settings-name" value={name} readOnly />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="settings-username">Username</FieldLabel>
+            <Input id="settings-username" value={username ?? ""} readOnly />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="settings-email">Email</FieldLabel>
+            <Input id="settings-email" type="email" value={email} readOnly />
+          </Field>
+        </FieldGroup>
+      </CardContent>
+    </Card>
+  );
+}
+
+type MemberRowProps = {
+  member: ManagedUser;
+  isSelf: boolean;
+  isRoot: boolean;
+  onRoleChange: (member: ManagedUser, role: UserRole) => void;
+  onResetPassword: (member: ManagedUser) => void;
+  onConfirm: (action: ConfirmAction) => void;
+};
+
+function MemberRow({
+  member,
+  isSelf,
+  isRoot,
+  onRoleChange,
+  onResetPassword,
+  onConfirm,
+}: MemberRowProps) {
+  const memberUser = parseUser(member);
+  const memberIsAdmin = memberUser.isAdmin;
+
+  return (
+    <TableRow className="h-12">
+      <TableCell className="max-w-0 pl-4">
+        <div className="flex items-center gap-2">
+          <Avatar size="sm">
+            <AvatarFallback>{memberUser.initials}</AvatarFallback>
+          </Avatar>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="truncate font-medium">
+                {memberUser.displayUsername ?? memberUser.name}
+              </span>
+              {isRoot ? <Badge variant="default">Root</Badge> : null}
+              {isSelf ? <Badge variant="outline">You</Badge> : null}
+            </div>
+            <div className="truncate text-xs text-muted-foreground">
+              {memberUser.email}
+            </div>
+          </div>
+        </div>
+      </TableCell>
+      <TableCell>
+        <Badge variant={memberIsAdmin ? "secondary" : "outline"}>
+          {memberIsAdmin ? <ShieldCheckIcon /> : <UserCogIcon />}
+          {roleLabel(memberUser.role)}
+        </Badge>
+      </TableCell>
+      <TableCell className="hidden sm:table-cell">
+        <Badge variant="outline">
+          <CircleCheckIcon />
+          Active
+        </Badge>
+      </TableCell>
+      <TableCell className="w-10 pr-4">
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={`Actions for ${memberUser.name}`}
+              />
+            }
+          >
+            <MoreHorizontalIcon />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            {!isRoot ? (
+              <DropdownMenuItem
+                onClick={() => {
+                  if (memberIsAdmin) {
+                    onRoleChange(member, "user");
+                    return;
+                  }
+
+                  onConfirm({ action: "make-admin", user: member });
+                }}
+                disabled={isSelf}
+              >
+                <UserCogIcon />
+                Make {memberIsAdmin ? "user" : "admin"}
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem onClick={() => onResetPassword(member)}>
+              <KeyRoundIcon />
+              Reset password
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={() => onConfirm({ action: "revoke", user: member })}
+              disabled={isSelf}
+            >
+              <UserMinusIcon />
+              Revoke sessions
+            </DropdownMenuItem>
+            {!isRoot ? (
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() => onConfirm({ action: "remove", user: member })}
+                disabled={isSelf}
+              >
+                <UserMinusIcon />
+                Remove access
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+type UserManagementCardProps = {
+  users: ManagedUser[];
+  loading: boolean;
+  error: unknown;
+  currentUserId: string | null;
+  rootUserId: string | undefined;
+  onCreate: () => void;
+  onRoleChange: (member: ManagedUser, role: UserRole) => void;
+  onResetPassword: (member: ManagedUser) => void;
+  onConfirm: (action: ConfirmAction) => void;
+};
+
+function UserManagementCard({
+  users,
+  loading,
+  error,
+  currentUserId,
+  rootUserId,
+  onCreate,
+  onRoleChange,
+  onResetPassword,
+  onConfirm,
+}: UserManagementCardProps) {
+  return (
+    <Card>
+      <CardHeader className="border-b [.border-b]:pb-4">
+        <CardTitle>User management</CardTitle>
+        <CardDescription>People with access to this drive.</CardDescription>
+        <CardAction>
+          <Button size="sm" onClick={onCreate}>
+            <UserPlusIcon />
+            Create user
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent className="px-0">
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="pl-4">Member</TableHead>
+              <TableHead>Role</TableHead>
+              <TableHead className="hidden sm:table-cell">Status</TableHead>
+              <TableHead className="w-10 pr-4">
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {loading ? (
+              <TableRow>
+                <TableCell
+                  colSpan={4}
+                  className="h-16 pl-4 text-muted-foreground"
+                >
+                  Loading users...
+                </TableCell>
+              </TableRow>
+            ) : error ? (
+              <TableRow>
+                <TableCell
+                  colSpan={4}
+                  className="h-16 pl-4 text-muted-foreground"
+                >
+                  Failed to load users.
+                </TableCell>
+              </TableRow>
+            ) : (
+              users.map((member) => (
+                <MemberRow
+                  key={member.id}
+                  member={member}
+                  isSelf={member.id === currentUserId}
+                  isRoot={member.id === rootUserId}
+                  onRoleChange={onRoleChange}
+                  onResetPassword={onResetPassword}
+                  onConfirm={onConfirm}
+                />
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
+type CreateUserSheetProps = {
+  open: boolean;
+  pending: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+};
+
+function CreateUserSheet({
+  open,
+  pending,
+  onOpenChange,
+  onSubmit,
+}: CreateUserSheetProps) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="right">
+        <SheetHeader>
+          <SheetTitle>Create user</SheetTitle>
+          <SheetDescription>
+            The new user signs in with this email or username, plus their
+            password.
+          </SheetDescription>
+        </SheetHeader>
+        <form
+          onSubmit={onSubmit}
+          className="flex flex-1 flex-col justify-between gap-6 px-4"
+        >
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="create-username">Username</FieldLabel>
+              <Input
+                id="create-username"
+                name="username"
+                autoComplete="off"
+                minLength={3}
+                maxLength={30}
+                pattern="[a-zA-Z0-9_.]+"
+                required
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="create-email">Email</FieldLabel>
+              <Input
+                id="create-email"
+                name="email"
+                type="email"
+                autoComplete="off"
+                required
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="create-password">Password</FieldLabel>
+              <Input
+                id="create-password"
+                name="password"
+                type="password"
+                autoComplete="new-password"
+                minLength={8}
+                required
+              />
+            </Field>
+          </FieldGroup>
+          <SheetFooter>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Creating..." : "Create user"}
+            </Button>
+          </SheetFooter>
+        </form>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+type ResetPasswordSheetProps = {
+  user: ManagedUser | null;
+  pending: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+};
+
+function ResetPasswordSheet({
+  user,
+  pending,
+  onOpenChange,
+  onSubmit,
+}: ResetPasswordSheetProps) {
+  return (
+    <Sheet
+      open={user !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          onOpenChange(false);
+        }
+      }}
+    >
+      <SheetContent side="right">
+        <SheetHeader>
+          <SheetTitle>Reset password</SheetTitle>
+          <SheetDescription>
+            Set a new password for {user?.name}.
+          </SheetDescription>
+        </SheetHeader>
+        <form
+          onSubmit={onSubmit}
+          className="flex flex-1 flex-col justify-between gap-6 px-4"
+        >
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="reset-password">New password</FieldLabel>
+              <Input
+                id="reset-password"
+                name="newPassword"
+                type="password"
+                autoComplete="new-password"
+                minLength={8}
+                required
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="reset-confirm-password">
+                Confirm password
+              </FieldLabel>
+              <Input
+                id="reset-confirm-password"
+                name="confirmPassword"
+                type="password"
+                autoComplete="new-password"
+                minLength={8}
+                required
+              />
+            </Field>
+          </FieldGroup>
+          <SheetFooter>
+            <Button type="submit" disabled={pending}>
+              {pending ? "Saving..." : "Reset password"}
+            </Button>
+          </SheetFooter>
+        </form>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+type ConfirmActionDialogProps = {
+  action: ConfirmAction | null;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: () => void;
+};
+
+function ConfirmActionDialog({
+  action,
+  onOpenChange,
+  onConfirm,
+}: ConfirmActionDialogProps) {
+  const title =
+    action?.action === "remove"
+      ? "Remove access?"
+      : action?.action === "make-admin"
+        ? "Make admin?"
+        : "Revoke sessions?";
+  const description =
+    action?.action === "remove"
+      ? `This deletes ${action.user.name}'s account. This cannot be undone.`
+      : action?.action === "make-admin"
+        ? `${action.user.name} will get full admin access.`
+        : `All active sessions for ${action?.user.name} will be signed out.`;
+  const label =
+    action?.action === "remove"
+      ? "Remove access"
+      : action?.action === "make-admin"
+        ? "Make admin"
+        : "Revoke sessions";
+
+  return (
+    <AlertDialog
+      open={action !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          onOpenChange(false);
+        }
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            variant={action?.action === "remove" ? "destructive" : "default"}
+            onClick={onConfirm}
+          >
+            {label}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 export function SettingsView() {
   const { data: session } = authClient.useSession();
   const currentUser = parseUser(session?.user);
@@ -115,26 +547,6 @@ export function SettingsView() {
   function refresh() {
     void mutate();
   }
-
-  const rootUserId = users[0]?.id;
-  const confirmTitle =
-    confirmAction?.action === "remove"
-      ? "Remove access?"
-      : confirmAction?.action === "make-admin"
-        ? "Make admin?"
-        : "Revoke sessions?";
-  const confirmDescription =
-    confirmAction?.action === "remove"
-      ? `This deletes ${confirmAction.user.name}'s account. This cannot be undone.`
-      : confirmAction?.action === "make-admin"
-        ? `${confirmAction.user.name} will get full admin access.`
-        : `All active sessions for ${confirmAction?.user.name} will be signed out.`;
-  const confirmLabel =
-    confirmAction?.action === "remove"
-      ? "Remove access"
-      : confirmAction?.action === "make-admin"
-        ? "Make admin"
-        : "Revoke sessions";
 
   async function handleCreate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -286,355 +698,53 @@ export function SettingsView() {
         </p>
       </header>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Profile</CardTitle>
-          <CardDescription>
-            Details from your signed-in account.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="settings-name">Name</FieldLabel>
-              <Input id="settings-name" value={currentUser.name} readOnly />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="settings-username">Username</FieldLabel>
-              <Input
-                id="settings-username"
-                value={currentUser.displayUsername ?? ""}
-                readOnly
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="settings-email">Email</FieldLabel>
-              <Input
-                id="settings-email"
-                type="email"
-                value={currentUser.email}
-                readOnly
-              />
-            </Field>
-          </FieldGroup>
-        </CardContent>
-      </Card>
+      <ProfileCard
+        name={currentUser.name}
+        username={currentUser.displayUsername}
+        email={currentUser.email}
+      />
 
       {isAdmin ? (
-        <Card>
-          <CardHeader className="border-b [.border-b]:pb-4">
-            <CardTitle>User management</CardTitle>
-            <CardDescription>People with access to this drive.</CardDescription>
-            <CardAction>
-              <Button size="sm" onClick={() => setCreateOpen(true)}>
-                <UserPlusIcon />
-                Create user
-              </Button>
-            </CardAction>
-          </CardHeader>
-          <CardContent className="px-0">
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead className="pl-4">Member</TableHead>
-                  <TableHead>Role</TableHead>
-                  <TableHead className="hidden sm:table-cell">Status</TableHead>
-                  <TableHead className="w-10 pr-4">
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {loading ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={4}
-                      className="h-16 pl-4 text-muted-foreground"
-                    >
-                      Loading users...
-                    </TableCell>
-                  </TableRow>
-                ) : error ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={4}
-                      className="h-16 pl-4 text-muted-foreground"
-                    >
-                      Failed to load users.
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  users.map((member) => {
-                    const memberUser = parseUser(member);
-                    const memberIsAdmin = memberUser.isAdmin;
-                    const isSelf = member.id === currentUser.id;
-                    const isRoot = member.id === rootUserId;
-
-                    return (
-                      <TableRow key={member.id} className="h-12">
-                        <TableCell className="max-w-0 pl-4">
-                          <div className="flex items-center gap-2">
-                            <Avatar size="sm">
-                              <AvatarFallback>
-                                {memberUser.initials}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="truncate font-medium">
-                                  {memberUser.displayUsername ??
-                                    memberUser.name}
-                                </span>
-                                {isRoot ? (
-                                  <Badge variant="default">Root</Badge>
-                                ) : null}
-                                {isSelf ? (
-                                  <Badge variant="outline">You</Badge>
-                                ) : null}
-                              </div>
-                              <div className="truncate text-xs text-muted-foreground">
-                                {memberUser.email}
-                              </div>
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={memberIsAdmin ? "secondary" : "outline"}
-                          >
-                            {memberIsAdmin ? (
-                              <ShieldCheckIcon />
-                            ) : (
-                              <UserCogIcon />
-                            )}
-                            {roleLabel(memberUser.role)}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="hidden sm:table-cell">
-                          <Badge variant="outline">
-                            <CircleCheckIcon />
-                            Active
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="w-10 pr-4">
-                          <DropdownMenu>
-                            <DropdownMenuTrigger
-                              render={
-                                <Button
-                                  variant="ghost"
-                                  size="icon-xs"
-                                  aria-label={`Actions for ${memberUser.name}`}
-                                />
-                              }
-                            >
-                              <MoreHorizontalIcon />
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-48">
-                              {!isRoot ? (
-                                <DropdownMenuItem
-                                  onClick={() => {
-                                    if (memberIsAdmin) {
-                                      void handleRoleChange(member, "user");
-                                      return;
-                                    }
-
-                                    setConfirmAction({
-                                      action: "make-admin",
-                                      user: member,
-                                    });
-                                  }}
-                                  disabled={isSelf}
-                                >
-                                  <UserCogIcon />
-                                  Make {memberIsAdmin ? "user" : "admin"}
-                                </DropdownMenuItem>
-                              ) : null}
-                              <DropdownMenuItem
-                                onClick={() => setResetUser(member)}
-                              >
-                                <KeyRoundIcon />
-                                Reset password
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                onClick={() =>
-                                  setConfirmAction({
-                                    action: "revoke",
-                                    user: member,
-                                  })
-                                }
-                                disabled={isSelf}
-                              >
-                                <UserMinusIcon />
-                                Revoke sessions
-                              </DropdownMenuItem>
-                              {!isRoot ? (
-                                <DropdownMenuItem
-                                  variant="destructive"
-                                  onClick={() =>
-                                    setConfirmAction({
-                                      action: "remove",
-                                      user: member,
-                                    })
-                                  }
-                                  disabled={isSelf}
-                                >
-                                  <UserMinusIcon />
-                                  Remove access
-                                </DropdownMenuItem>
-                              ) : null}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+        <UserManagementCard
+          users={users}
+          loading={loading}
+          error={error}
+          currentUserId={currentUser.id}
+          rootUserId={users[0]?.id}
+          onCreate={() => setCreateOpen(true)}
+          onRoleChange={handleRoleChange}
+          onResetPassword={setResetUser}
+          onConfirm={setConfirmAction}
+        />
       ) : null}
 
-      <Sheet open={createOpen} onOpenChange={setCreateOpen}>
-        <SheetContent side="right">
-          <SheetHeader>
-            <SheetTitle>Create user</SheetTitle>
-            <SheetDescription>
-              The new user signs in with this email or username, plus their
-              password.
-            </SheetDescription>
-          </SheetHeader>
-          <form
-            onSubmit={handleCreate}
-            className="flex flex-1 flex-col justify-between gap-6 px-4"
-          >
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="create-username">Username</FieldLabel>
-                <Input
-                  id="create-username"
-                  name="username"
-                  autoComplete="off"
-                  minLength={3}
-                  maxLength={30}
-                  pattern="[a-zA-Z0-9_.]+"
-                  required
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="create-email">Email</FieldLabel>
-                <Input
-                  id="create-email"
-                  name="email"
-                  type="email"
-                  autoComplete="off"
-                  required
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="create-password">Password</FieldLabel>
-                <Input
-                  id="create-password"
-                  name="password"
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={8}
-                  required
-                />
-              </Field>
-            </FieldGroup>
-            <SheetFooter>
-              <Button type="submit" disabled={pending}>
-                {pending ? "Creating..." : "Create user"}
-              </Button>
-            </SheetFooter>
-          </form>
-        </SheetContent>
-      </Sheet>
+      <CreateUserSheet
+        open={createOpen}
+        pending={pending}
+        onOpenChange={setCreateOpen}
+        onSubmit={handleCreate}
+      />
 
-      <Sheet
-        open={resetUser !== null}
+      <ResetPasswordSheet
+        user={resetUser}
+        pending={pending}
         onOpenChange={(open) => {
           if (!open) {
             setResetUser(null);
           }
         }}
-      >
-        <SheetContent side="right">
-          <SheetHeader>
-            <SheetTitle>Reset password</SheetTitle>
-            <SheetDescription>
-              Set a new password for {resetUser?.name}.
-            </SheetDescription>
-          </SheetHeader>
-          <form
-            onSubmit={handleResetPassword}
-            className="flex flex-1 flex-col justify-between gap-6 px-4"
-          >
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="reset-password">New password</FieldLabel>
-                <Input
-                  id="reset-password"
-                  name="newPassword"
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={8}
-                  required
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="reset-confirm-password">
-                  Confirm password
-                </FieldLabel>
-                <Input
-                  id="reset-confirm-password"
-                  name="confirmPassword"
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={8}
-                  required
-                />
-              </Field>
-            </FieldGroup>
-            <SheetFooter>
-              <Button type="submit" disabled={pending}>
-                {pending ? "Saving..." : "Reset password"}
-              </Button>
-            </SheetFooter>
-          </form>
-        </SheetContent>
-      </Sheet>
+        onSubmit={handleResetPassword}
+      />
 
-      <AlertDialog
-        open={confirmAction !== null}
+      <ConfirmActionDialog
+        action={confirmAction}
         onOpenChange={(open) => {
           if (!open) {
             setConfirmAction(null);
           }
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{confirmTitle}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {confirmDescription}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant={
-                confirmAction?.action === "remove" ? "destructive" : "default"
-              }
-              onClick={handleConfirm}
-            >
-              {confirmLabel}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        onConfirm={handleConfirm}
+      />
     </div>
   );
 }

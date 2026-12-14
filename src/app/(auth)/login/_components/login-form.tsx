@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, type Control } from "react-hook-form";
 import { authClient } from "@/lib/auth-client";
 import { notifyError, notifySuccess } from "@/lib/notify";
 import { Button } from "@/components/ui/button";
@@ -30,6 +30,73 @@ import {
 import { loginSchema, type LoginValues } from "./login-schema";
 
 const TOAST_ID = "/login";
+
+function IdentifierField({ control }: { control: Control<LoginValues> }) {
+  return (
+    <Controller
+      name="identifier"
+      control={control}
+      render={({ field, fieldState }) => (
+        <Field data-invalid={fieldState.invalid}>
+          <FieldLabel htmlFor="login-identifier">Email or username</FieldLabel>
+          <InputGroup>
+            <InputGroupInput
+              {...field}
+              id="login-identifier"
+              placeholder="you@example.com or username"
+              autoComplete="username"
+              aria-invalid={fieldState.invalid}
+            />
+          </InputGroup>
+          {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+        </Field>
+      )}
+    />
+  );
+}
+
+type PasswordFieldProps = {
+  control: Control<LoginValues>;
+  showPassword: boolean;
+  onToggle: () => void;
+};
+
+function PasswordField({
+  control,
+  showPassword,
+  onToggle,
+}: PasswordFieldProps) {
+  return (
+    <Controller
+      name="password"
+      control={control}
+      render={({ field, fieldState }) => (
+        <Field data-invalid={fieldState.invalid}>
+          <FieldLabel htmlFor="login-password">Password</FieldLabel>
+          <InputGroup>
+            <InputGroupInput
+              {...field}
+              id="login-password"
+              type={showPassword ? "text" : "password"}
+              placeholder="Enter your password"
+              autoComplete="current-password"
+              aria-invalid={fieldState.invalid}
+            />
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                onClick={onToggle}
+              >
+                {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+              </InputGroupButton>
+            </InputGroupAddon>
+          </InputGroup>
+          {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+        </Field>
+      )}
+    />
+  );
+}
 
 export function LoginForm() {
   const router = useRouter();
@@ -71,63 +138,12 @@ export function LoginForm() {
       <CardContent>
         <form onSubmit={form.handleSubmit(onSubmit)}>
           <FieldGroup>
-            <Controller
-              name="identifier"
+            <IdentifierField control={form.control} />
+            <PasswordField
               control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="login-identifier">
-                    Email or username
-                  </FieldLabel>
-                  <InputGroup>
-                    <InputGroupInput
-                      {...field}
-                      id="login-identifier"
-                      placeholder="you@example.com or username"
-                      autoComplete="username"
-                      aria-invalid={fieldState.invalid}
-                    />
-                  </InputGroup>
-                  {fieldState.invalid && (
-                    <FieldError errors={[fieldState.error]} />
-                  )}
-                </Field>
-              )}
+              showPassword={showPassword}
+              onToggle={() => setShowPassword((value) => !value)}
             />
-
-            <Controller
-              name="password"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel htmlFor="login-password">Password</FieldLabel>
-                  <InputGroup>
-                    <InputGroupInput
-                      {...field}
-                      id="login-password"
-                      type={showPassword ? "text" : "password"}
-                      placeholder="Enter your password"
-                      autoComplete="current-password"
-                      aria-invalid={fieldState.invalid}
-                    />
-                    <InputGroupAddon align="inline-end">
-                      <InputGroupButton
-                        aria-label={
-                          showPassword ? "Hide password" : "Show password"
-                        }
-                        onClick={() => setShowPassword((value) => !value)}
-                      >
-                        {showPassword ? <EyeOffIcon /> : <EyeIcon />}
-                      </InputGroupButton>
-                    </InputGroupAddon>
-                  </InputGroup>
-                  {fieldState.invalid && (
-                    <FieldError errors={[fieldState.error]} />
-                  )}
-                </Field>
-              )}
-            />
-
             <Button type="submit" disabled={form.formState.isSubmitting}>
               {form.formState.isSubmitting ? "Signing in..." : "Sign in"}
             </Button>

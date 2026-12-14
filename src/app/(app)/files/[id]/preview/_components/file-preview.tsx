@@ -1,0 +1,294 @@
+"use client";
+
+import {
+  CheckIcon,
+  CopyIcon,
+  DownloadIcon,
+  LoaderCircleIcon,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { FileTypeIcon } from "@/components/file-icon";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { createDownloadUrl } from "@/app/(app)/actions";
+import {
+  extensionOf,
+  FILE_DATE_FORMAT,
+  formatBytes,
+  PREVIEW_TEXT_BYTES,
+  previewKindFromMime,
+  type FileRecord,
+} from "@/lib/files";
+import { notifyError } from "@/lib/notify";
+
+function DownloadButton({ file }: { file: FileRecord }) {
+  return (
+    <Button
+      type="button"
+      onClick={async () => {
+        const result = await createDownloadUrl(file.id).catch(() => null);
+
+        if (!result?.url) {
+          notifyError(result?.error ?? "Could not download file.");
+          return;
+        }
+
+        window.location.assign(result.url);
+      }}
+    >
+      <DownloadIcon data-icon="inline-start" />
+      Download
+    </Button>
+  );
+}
+
+function PreviewFallback({ file }: { file: FileRecord }) {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
+      <div className="flex size-16 items-center justify-center rounded-xl bg-muted">
+        <FileTypeIcon
+          mimeType={file.mimeType}
+          className="size-8 text-muted-foreground"
+        />
+      </div>
+      <div className="flex flex-col gap-1">
+        <p className="font-medium">Preview not available</p>
+        <p className="max-w-sm text-sm text-balance text-muted-foreground">
+          This file type cannot be shown in the browser. Download it to open it.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function TextPreview({ file, url }: { file: FileRecord; url: string }) {
+  const [text, setText] = useState("");
+  const [truncated, setTruncated] = useState(false);
+  const [status, setStatus] = useState<"loading" | "done" | "error">("loading");
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function load() {
+      if (file.size === 0) {
+        setStatus("done");
+        return;
+      }
+
+      try {
+        const response = await fetch(url, {
+          headers: { Range: `bytes=0-${PREVIEW_TEXT_BYTES - 1}` },
+          signal: controller.signal,
+        });
+
+        if (!response.ok && response.status !== 206) {
+          throw new Error("Could not load preview.");
+        }
+
+        setText(await response.text());
+        // The direct fetch cannot read Content-Range without CORS exposure.
+        setTruncated(file.size > PREVIEW_TEXT_BYTES);
+        setStatus("done");
+      } catch {
+        if (controller.signal.aborted) return;
+        setStatus("error");
+      }
+    }
+
+    void load();
+
+    return () => controller.abort();
+  }, [url, file.size]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  async function handleCopy() {
+    if (!text) return;
+
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  if (status === "loading") {
+    return (
+      <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
+        <LoaderCircleIcon className="size-4 animate-spin" />
+        Loading preview…
+      </div>
+    );
+  }
+
+  if (status === "error") {
+    return <PreviewFallback file={file} />;
+  }
+
+  return (
+    <div className="relative flex h-full min-h-0 flex-col">
+      <Button
+        type="button"
+        className="absolute top-2 right-2 z-10"
+        variant="ghost"
+        size="icon"
+        onClick={handleCopy}
+        disabled={!text}
+        aria-label={copied ? "Copied to clipboard" : "Copy preview text"}
+        title={copied ? "Copied" : "Copy"}
+      >
+        {copied ? (
+          <CheckIcon className="size-4" />
+        ) : (
+          <CopyIcon className="size-4" />
+        )}
+      </Button>
+      {truncated ? (
+        <p className="border-b bg-muted/50 px-4 py-2 text-xs text-muted-foreground">
+          Showing the first 256 KB of this file.
+        </p>
+      ) : null}
+      <pre className="min-h-0 flex-1 overflow-auto p-4 pr-12 font-mono text-xs leading-relaxed whitespace-pre">
+        {text}
+      </pre>
+    </div>
+  );
+}
+
+export function FilePreview({
+  file,
+  contentUrl,
+}: {
+  file: FileRecord;
+  contentUrl: string;
+}) {
+  const kind = previewKindFromMime(file.mimeType);
+  const url = contentUrl;
+  const [mediaFailed, setMediaFailed] = useState(false);
+
+  function content() {
+    if (mediaFailed) {
+      return <PreviewFallback file={file} />;
+    }
+
+    switch (kind) {
+      case "image":
+        return (
+          <div className="flex h-full items-center justify-center p-4">
+            {/* Plain img: the content route is already authenticated and sized. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={url}
+              alt={file.name}
+              className="max-h-full max-w-full object-contain"
+              onError={() => setMediaFailed(true)}
+            />
+          </div>
+        );
+      case "video":
+        return (
+          <div className="flex h-full items-center justify-center bg-muted/40 p-2">
+            <video
+              src={url}
+              controls
+              preload="metadata"
+              className="max-h-full max-w-full"
+              onError={() => setMediaFailed(true)}
+            >
+              Your browser cannot play this video.
+            </video>
+          </div>
+        );
+      case "audio":
+        return (
+          <div className="flex h-full flex-col items-center justify-center gap-6 p-6">
+            <div className="flex size-24 items-center justify-center rounded-2xl bg-muted">
+              <FileTypeIcon
+                mimeType={file.mimeType}
+                className="size-12 text-muted-foreground"
+              />
+            </div>
+            <audio
+              src={url}
+              controls
+              preload="metadata"
+              className="w-full max-w-md"
+              onError={() => setMediaFailed(true)}
+            >
+              Your browser cannot play this audio.
+            </audio>
+          </div>
+        );
+      case "pdf":
+        return (
+          <object
+            data={url}
+            type="application/pdf"
+            className="h-full w-full"
+            aria-label={file.name}
+          >
+            <PreviewFallback file={file} />
+          </object>
+        );
+      case "text":
+        return <TextPreview key={file.id} file={file} url={url} />;
+      default:
+        return <PreviewFallback file={file} />;
+    }
+  }
+
+  return (
+    <div className="mx-auto flex h-[calc(100svh-3.5rem)] w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted">
+            <FileTypeIcon
+              mimeType={file.mimeType}
+              className="size-5 text-muted-foreground"
+            />
+          </div>
+          <div className="min-w-0">
+            <h1
+              className="truncate font-heading text-xl leading-snug font-semibold"
+              title={file.name}
+            >
+              {file.name}
+            </h1>
+            <p className="truncate text-sm text-muted-foreground">
+              {extensionOf(file.name)?.toUpperCase() ?? "FILE"} ·{" "}
+              {formatBytes(file.size)} ·{" "}
+              {FILE_DATE_FORMAT.format(new Date(file.createdAt))}
+            </p>
+          </div>
+        </div>
+        <DownloadButton file={file} />
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-hidden rounded-xl border bg-card">
+        {content()}
+      </div>
+    </div>
+  );
+}
+
+export function FilePreviewSkeleton() {
+  return (
+    <div className="mx-auto flex h-[calc(100svh-3.5rem)] w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+      <div className="flex items-center gap-3">
+        <Skeleton className="size-10 rounded-lg" />
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-5 w-48" />
+          <Skeleton className="h-4 w-32" />
+        </div>
+      </div>
+      <Skeleton className="min-h-0 flex-1 rounded-xl" />
+    </div>
+  );
+}

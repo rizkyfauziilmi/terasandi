@@ -1,23 +1,30 @@
 "use client";
 
 import {
-  ArchiveIcon,
   DownloadIcon,
-  FileIcon,
-  FileImageIcon,
-  FileSpreadsheetIcon,
-  FileTextIcon,
-  FileVideoIcon,
+  EyeIcon,
   FolderPlusIcon,
   MoreHorizontalIcon,
+  PencilIcon,
   SearchIcon,
   Share2Icon,
   Trash2Icon,
   UploadIcon,
-  type LucideIcon,
 } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { FileTypeIcon } from "@/components/file-icon";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -36,6 +43,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Empty,
   EmptyContent,
   EmptyDescription,
@@ -43,11 +59,13 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -56,87 +74,454 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { notifyInfo, notifyWarning } from "@/lib/notify";
+import { createDownloadUrl, deleteFile, renameFile } from "@/app/(app)/actions";
+import {
+  FILE_DATE_FORMAT,
+  FILE_TOAST_ID,
+  formatBytes,
+  type FileRecord,
+} from "@/lib/files";
+import { notifyError, notifyInfo, notifySuccess } from "@/lib/notify";
 
-type FileKind = "archive" | "image" | "pdf" | "sheet" | "text" | "video";
+import { UploadDialog } from "./upload-dialog";
+import { useFileDrop } from "./use-file-drop";
 
-const FILE_ICONS: Record<FileKind, LucideIcon> = {
-  archive: ArchiveIcon,
-  image: FileImageIcon,
-  pdf: FileTextIcon,
-  sheet: FileSpreadsheetIcon,
-  text: FileIcon,
-  video: FileVideoIcon,
+function notifyNotConnected(action: string) {
+  notifyInfo(`${action} is not connected yet.`, FILE_TOAST_ID);
+}
+
+function DriveHeader({ onUpload }: { onUpload: () => void }) {
+  return (
+    <header className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-col gap-1">
+        <h1 className="font-heading text-2xl leading-snug font-semibold">
+          My drive
+        </h1>
+        <p className="text-sm text-muted-foreground">
+          Upload, organize, and share your files.
+        </p>
+      </div>
+      <Button onClick={onUpload} aria-label="Upload files">
+        <UploadIcon data-icon="inline-start" />
+        Upload
+      </Button>
+    </header>
+  );
+}
+
+type FilesToolbarProps = {
+  query: string;
+  fileCount: number;
+  selectedCount: number;
+  onQueryChange: (value: string) => void;
+  onDeleteSelected: () => void;
 };
 
-type DriveFile = {
-  id: string;
-  kind: FileKind;
-  modified: string;
-  name: string;
-  size: string;
+function FilesToolbar({
+  query,
+  fileCount,
+  selectedCount,
+  onQueryChange,
+  onDeleteSelected,
+}: FilesToolbarProps) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 px-4">
+      <InputGroup className="max-w-xs">
+        <InputGroupAddon>
+          <SearchIcon />
+        </InputGroupAddon>
+        <InputGroupInput
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+          placeholder="Search files"
+          aria-label="Search files"
+        />
+      </InputGroup>
+      <div className="flex items-center gap-3">
+        {selectedCount > 0 ? (
+          <Button variant="destructive" size="sm" onClick={onDeleteSelected}>
+            <Trash2Icon />
+            Delete files
+          </Button>
+        ) : null}
+        <p className="text-sm text-muted-foreground" aria-live="polite">
+          {selectedCount > 0
+            ? `${selectedCount} selected`
+            : `${fileCount} ${fileCount === 1 ? "item" : "items"}`}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+type FileRowProps = {
+  file: FileRecord;
+  isSelected: boolean;
+  onToggle: (id: string, checked: boolean) => void;
+  onRename: (file: FileRecord) => void;
+  onDelete: (file: FileRecord) => void;
 };
 
-const FILES: DriveFile[] = [
-  {
-    id: "brand-guide",
-    kind: "pdf",
-    modified: "Dec 10, 2026",
-    name: "Brand guidelines.pdf",
-    size: "4.2 MB",
-  },
-  {
-    id: "homepage",
-    kind: "image",
-    modified: "Dec 9, 2026",
-    name: "Homepage mockup.png",
-    size: "8.1 MB",
-  },
-  {
-    id: "budget",
-    kind: "sheet",
-    modified: "Dec 8, 2026",
-    name: "Budget 2027.xlsx",
-    size: "212 KB",
-  },
-  {
-    id: "offsite",
-    kind: "text",
-    modified: "Dec 5, 2026",
-    name: "Offsite notes.md",
-    size: "12 KB",
-  },
-  {
-    id: "assets",
-    kind: "archive",
-    modified: "Nov 28, 2026",
-    name: "site-assets.zip",
-    size: "128 MB",
-  },
-  {
-    id: "teaser",
-    kind: "video",
-    modified: "Nov 21, 2026",
-    name: "Launch teaser.mp4",
-    size: "64.7 MB",
-  },
-];
+function FileRow({
+  file,
+  isSelected,
+  onToggle,
+  onRename,
+  onDelete,
+}: FileRowProps) {
+  return (
+    <TableRow className="h-9" data-state={isSelected ? "selected" : undefined}>
+      <TableCell className="w-8 pl-4">
+        <Checkbox
+          aria-label={`Select ${file.name}`}
+          checked={isSelected}
+          onCheckedChange={(checked) => onToggle(file.id, checked === true)}
+        />
+      </TableCell>
+      <TableCell className="max-w-0 py-2">
+        <div className="flex items-center gap-2">
+          <FileTypeIcon
+            mimeType={file.mimeType}
+            className="size-4 shrink-0 text-muted-foreground"
+          />
+          <Link
+            href={`/files/${file.id}/preview`}
+            className="truncate hover:underline"
+            title={file.name}
+          >
+            {file.name}
+          </Link>
+        </div>
+      </TableCell>
+      <TableCell className="hidden text-muted-foreground sm:table-cell">
+        {FILE_DATE_FORMAT.format(new Date(file.updatedAt))}
+      </TableCell>
+      <TableCell className="hidden text-muted-foreground tabular-nums md:table-cell">
+        {formatBytes(file.size)}
+      </TableCell>
+      <TableCell className="w-10 pr-4">
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={`Actions for ${file.name}`}
+              />
+            }
+          >
+            <MoreHorizontalIcon />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuItem
+              render={<Link href={`/files/${file.id}/preview`} />}
+            >
+              <EyeIcon />
+              Preview
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={async () => {
+                const result = await createDownloadUrl(file.id).catch(
+                  () => null,
+                );
 
-const TOAST_ID = "drive-home";
+                if (!result?.url) {
+                  notifyError(
+                    result?.error ?? "Could not download file.",
+                    FILE_TOAST_ID,
+                  );
+                  return;
+                }
 
-export function DriveBrowser() {
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
+                window.location.assign(result.url);
+              }}
+            >
+              <DownloadIcon />
+              Download
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onRename(file)}>
+              <PencilIcon />
+              Rename
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => notifyNotConnected("Sharing")}>
+              <Share2Icon />
+              Share
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => onDelete(file)}
+            >
+              <Trash2Icon />
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </TableCell>
+    </TableRow>
+  );
+}
 
-  const files = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    if (!term) return FILES;
-    return FILES.filter((file) => file.name.toLowerCase().includes(term));
-  }, [query]);
+type FileTableProps = {
+  files: FileRecord[];
+  selected: string[];
+  onToggleAll: (checked: boolean) => void;
+  onToggle: (id: string, checked: boolean) => void;
+  onRename: (file: FileRecord) => void;
+  onDelete: (file: FileRecord) => void;
+};
 
+function FileTable({
+  files,
+  selected,
+  onToggleAll,
+  onToggle,
+  onRename,
+  onDelete,
+}: FileTableProps) {
   const allSelected = files.length > 0 && selected.length === files.length;
   const someSelected =
     !allSelected && files.some((file) => selected.includes(file.id));
+
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow className="hover:bg-transparent">
+          <TableHead className="w-8 pl-4">
+            <Checkbox
+              aria-label="Select all files"
+              checked={allSelected}
+              indeterminate={someSelected}
+              onCheckedChange={(checked) => onToggleAll(checked === true)}
+            />
+          </TableHead>
+          <TableHead>Name</TableHead>
+          <TableHead className="hidden sm:table-cell">Modified</TableHead>
+          <TableHead className="hidden md:table-cell">Size</TableHead>
+          <TableHead className="w-10 pr-4">
+            <span className="sr-only">Actions</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {files.map((file) => (
+          <FileRow
+            key={file.id}
+            file={file}
+            isSelected={selected.includes(file.id)}
+            onToggle={onToggle}
+            onRename={onRename}
+            onDelete={onDelete}
+          />
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+export function DriveBrowserSkeleton() {
+  return (
+    <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 md:p-8">
+      <Skeleton className="h-9 w-48" />
+      <Card>
+        <CardContent className="flex flex-col gap-2 px-4 pt-1 pb-4">
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-8 w-full" />
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function EmptyFiles() {
+  return (
+    <Empty className="border px-4 py-12">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <UploadIcon />
+        </EmptyMedia>
+        <EmptyTitle>No files yet</EmptyTitle>
+        <EmptyDescription>
+          Upload your first file to store it in My drive.
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
+function NoResults({ query, onClear }: { query: string; onClear: () => void }) {
+  return (
+    <Empty className="border-t px-4 py-12">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <SearchIcon />
+        </EmptyMedia>
+        <EmptyTitle>No files found</EmptyTitle>
+        <EmptyDescription>
+          No files match “{query}”. Try another name or clear the search.
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button variant="outline" size="sm" onClick={onClear}>
+          Clear search
+        </Button>
+      </EmptyContent>
+    </Empty>
+  );
+}
+
+type DeleteFilesDialogProps = {
+  targets: FileRecord[] | null;
+  isDeleting: boolean;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: () => void;
+};
+
+function DeleteFilesDialog({
+  targets,
+  isDeleting,
+  onOpenChange,
+  onConfirm,
+}: DeleteFilesDialogProps) {
+  const count = targets?.length ?? 0;
+  const title = count === 1 ? "Delete file?" : `Delete ${count} files?`;
+  const description =
+    count === 1
+      ? `“${targets?.[0].name}” will be permanently deleted. This cannot be undone.`
+      : `The ${count} selected files will be permanently deleted. This cannot be undone.`;
+
+  return (
+    <AlertDialog open={targets !== null} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            disabled={isDeleting}
+            onClick={onConfirm}
+          >
+            {isDeleting
+              ? "Deleting…"
+              : count === 1
+                ? "Delete"
+                : `Delete ${count} files`}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+type RenameFileDialogProps = {
+  file: FileRecord;
+  isRenaming: boolean;
+  onOpenChange: (open: boolean) => void;
+  onConfirm: (name: string) => void;
+};
+
+function RenameFileDialog({
+  file,
+  isRenaming,
+  onOpenChange,
+  onConfirm,
+}: RenameFileDialogProps) {
+  const [name, setName] = useState(file.name);
+  const trimmed = name.trim();
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next && !isRenaming) onOpenChange(false);
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!trimmed || isRenaming) return;
+            onConfirm(trimmed);
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Rename file</DialogTitle>
+            <DialogDescription>
+              Enter a new name for “{file.name}”.
+            </DialogDescription>
+          </DialogHeader>
+          <Input
+            autoFocus
+            value={name}
+            maxLength={255}
+            disabled={isRenaming}
+            aria-label="File name"
+            onChange={(event) => setName(event.target.value)}
+          />
+          <DialogFooter>
+            <DialogClose
+              render={
+                <Button variant="outline" type="button" disabled={isRenaming} />
+              }
+            >
+              Cancel
+            </DialogClose>
+            <Button type="submit" disabled={!trimmed || isRenaming}>
+              {isRenaming ? "Renaming…" : "Rename"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function DriveBrowser({
+  files: allFiles,
+  maxFileSizeMb,
+}: {
+  files: FileRecord[];
+  maxFileSizeMb: number;
+}) {
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [droppedFiles, setDroppedFiles] = useState<File[]>([]);
+  const [renameTarget, setRenameTarget] = useState<FileRecord | null>(null);
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<FileRecord[] | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  // Dialog is portaled, but React events still bubble to this container, so
+  // the page drop target stays off while the dialog handles its own drops.
+  const drop = useFileDrop(
+    (files) => {
+      setDroppedFiles(files);
+      setUploadOpen(true);
+    },
+    { enabled: !uploadOpen },
+  );
+
+  function handleUploadOpenChange(next: boolean) {
+    setUploadOpen(next);
+    if (!next) setDroppedFiles([]);
+  }
+
+  const files = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    if (!term) return allFiles;
+    return allFiles.filter((file) => file.name.toLowerCase().includes(term));
+  }, [allFiles, query]);
+
+  const selectedFiles = useMemo(
+    () => allFiles.filter((file) => selected.includes(file.id)),
+    [allFiles, selected],
+  );
 
   function toggleAll(checked: boolean) {
     setSelected(checked ? files.map((file) => file.id) : []);
@@ -148,35 +533,82 @@ export function DriveBrowser() {
     );
   }
 
-  function notifyNotConnected(action: string) {
-    notifyInfo(`${action} is not connected yet.`, TOAST_ID);
+  async function confirmRename(name: string) {
+    if (!renameTarget || isRenaming) return;
+
+    setIsRenaming(true);
+
+    try {
+      const result = await renameFile(renameTarget.id, name);
+
+      if (result.error || !result.file) {
+        throw new Error(result.error ?? "Could not rename file.");
+      }
+
+      setRenameTarget(null);
+      notifySuccess("File renamed.", FILE_TOAST_ID);
+    } catch (error) {
+      notifyError(
+        error instanceof Error ? error.message : "Could not rename file.",
+        FILE_TOAST_ID,
+      );
+    } finally {
+      setIsRenaming(false);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!deleteTargets || isDeleting) return;
+
+    setIsDeleting(true);
+
+    const results = await Promise.all(
+      deleteTargets.map((target) =>
+        deleteFile(target.id).catch(() => ({
+          error: "Could not delete file.",
+        })),
+      ),
+    );
+    const deleted = deleteTargets.filter((_, index) => !results[index].error);
+    const failed = deleteTargets.length - deleted.length;
+
+    setIsDeleting(false);
+    setDeleteTargets(null);
+    setSelected((current) =>
+      current.filter((id) => !deleted.some((entry) => entry.id === id)),
+    );
+
+    if (failed > 0) {
+      notifyError(
+        deleted.length === 0
+          ? "No files were deleted."
+          : `${deleted.length} of ${deleteTargets.length} files deleted.`,
+        FILE_TOAST_ID,
+      );
+      return;
+    }
+
+    notifySuccess(
+      deleted.length === 1
+        ? "1 file deleted."
+        : `${deleted.length} files deleted.`,
+      FILE_TOAST_ID,
+    );
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 md:p-8">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="font-heading text-2xl leading-snug font-semibold">
-            My drive
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Upload, organize, and share your files.
-          </p>
-        </div>
-        <Button
-          onClick={() => notifyNotConnected("Upload")}
-          aria-label="Upload files"
-        >
-          <UploadIcon />
-          Upload
-        </Button>
-      </header>
+    <div
+      className="relative mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 md:p-8"
+      {...drop.handlers}
+    >
+      <DriveHeader onUpload={() => setUploadOpen(true)} />
 
       <Card>
         <CardHeader className="border-b [.border-b]:pb-4">
           <CardTitle>Files</CardTitle>
           <CardDescription>
-            {files.length} {files.length === 1 ? "item" : "items"} in My drive
+            {allFiles.length} {allFiles.length === 1 ? "item" : "items"} in My
+            drive
           </CardDescription>
           <CardAction>
             <Button
@@ -190,157 +622,69 @@ export function DriveBrowser() {
           </CardAction>
         </CardHeader>
 
-        <CardContent className="flex flex-col gap-3 px-0">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4">
-            <InputGroup className="max-w-xs">
-              <InputGroupAddon>
-                <SearchIcon />
-              </InputGroupAddon>
-              <InputGroupInput
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search files"
-                aria-label="Search files"
-              />
-            </InputGroup>
-            <p className="text-sm text-muted-foreground" aria-live="polite">
-              {selected.length > 0
-                ? `${selected.length} selected`
-                : `${files.length} ${files.length === 1 ? "item" : "items"}`}
-            </p>
-          </div>
+        <CardContent className="flex flex-col gap-3 px-2">
+          <FilesToolbar
+            query={query}
+            fileCount={files.length}
+            selectedCount={selected.length}
+            onQueryChange={setQuery}
+            onDeleteSelected={() => setDeleteTargets(selectedFiles)}
+          />
 
           {files.length > 0 ? (
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead className="w-8 pl-4">
-                    <Checkbox
-                      aria-label="Select all files"
-                      checked={allSelected}
-                      indeterminate={someSelected}
-                      onCheckedChange={(checked) => toggleAll(checked === true)}
-                    />
-                  </TableHead>
-                  <TableHead>Name</TableHead>
-                  <TableHead className="hidden sm:table-cell">
-                    Modified
-                  </TableHead>
-                  <TableHead className="hidden md:table-cell">Size</TableHead>
-                  <TableHead className="w-10 pr-4">
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {files.map((file) => {
-                  const Icon = FILE_ICONS[file.kind];
-                  const isSelected = selected.includes(file.id);
-
-                  return (
-                    <TableRow
-                      key={file.id}
-                      className="h-9"
-                      data-state={isSelected ? "selected" : undefined}
-                    >
-                      <TableCell className="w-8 pl-4">
-                        <Checkbox
-                          aria-label={`Select ${file.name}`}
-                          checked={isSelected}
-                          onCheckedChange={(checked) =>
-                            toggleFile(file.id, checked === true)
-                          }
-                        />
-                      </TableCell>
-                      <TableCell className="max-w-0 py-2">
-                        <div className="flex items-center gap-2">
-                          <Icon
-                            aria-hidden="true"
-                            className="size-4 shrink-0 text-muted-foreground"
-                          />
-                          <span className="truncate" title={file.name}>
-                            {file.name}
-                          </span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="hidden text-muted-foreground sm:table-cell">
-                        {file.modified}
-                      </TableCell>
-                      <TableCell className="hidden text-muted-foreground tabular-nums md:table-cell">
-                        {file.size}
-                      </TableCell>
-                      <TableCell className="w-10 pr-4">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger
-                            render={
-                              <Button
-                                variant="ghost"
-                                size="icon-xs"
-                                aria-label={`Actions for ${file.name}`}
-                              />
-                            }
-                          >
-                            <MoreHorizontalIcon />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-44">
-                            <DropdownMenuItem
-                              onClick={() => notifyNotConnected("Download")}
-                            >
-                              <DownloadIcon />
-                              Download
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => notifyNotConnected("Sharing")}
-                            >
-                              <Share2Icon />
-                              Share
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              variant="destructive"
-                              onClick={() =>
-                                notifyWarning(
-                                  `${file.name} was not deleted. Deletion is not connected yet.`,
-                                  TOAST_ID,
-                                )
-                              }
-                            >
-                              <Trash2Icon />
-                              Delete
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
+            <FileTable
+              files={files}
+              selected={selected}
+              onToggleAll={toggleAll}
+              onToggle={toggleFile}
+              onRename={setRenameTarget}
+              onDelete={(file) => setDeleteTargets([file])}
+            />
+          ) : allFiles.length === 0 ? (
+            <EmptyFiles />
           ) : (
-            <Empty className="border-t px-4 py-12">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <SearchIcon />
-                </EmptyMedia>
-                <EmptyTitle>No files found</EmptyTitle>
-                <EmptyDescription>
-                  No files match “{query}”. Try another name or clear the
-                  search.
-                </EmptyDescription>
-              </EmptyHeader>
-              <EmptyContent>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setQuery("")}
-                >
-                  Clear search
-                </Button>
-              </EmptyContent>
-            </Empty>
+            <NoResults query={query} onClear={() => setQuery("")} />
           )}
         </CardContent>
       </Card>
+
+      <UploadDialog
+        open={uploadOpen}
+        onOpenChange={handleUploadOpenChange}
+        maxFileSizeMb={maxFileSizeMb}
+        initialFiles={droppedFiles}
+      />
+
+      {drop.isDragging ? (
+        <div className="pointer-events-none absolute inset-2 z-10 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary bg-background/85 text-center">
+          <UploadIcon className="size-6 text-muted-foreground" />
+          <p className="font-medium">Drop files to upload</p>
+          <p className="text-sm text-muted-foreground">
+            Review them in the upload dialog before uploading.
+          </p>
+        </div>
+      ) : null}
+
+      {renameTarget ? (
+        <RenameFileDialog
+          key={renameTarget.id}
+          file={renameTarget}
+          isRenaming={isRenaming}
+          onOpenChange={(open) => {
+            if (!open && !isRenaming) setRenameTarget(null);
+          }}
+          onConfirm={confirmRename}
+        />
+      ) : null}
+
+      <DeleteFilesDialog
+        targets={deleteTargets}
+        isDeleting={isDeleting}
+        onOpenChange={(open) => {
+          if (!open && !isDeleting) setDeleteTargets(null);
+        }}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

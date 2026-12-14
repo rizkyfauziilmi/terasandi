@@ -22,6 +22,32 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
+type AccountSummaryProps = {
+  name: string;
+  displayUsername: string | null;
+  email: string;
+  isAdmin: boolean;
+};
+
+function AccountSummary({
+  name,
+  displayUsername,
+  email,
+  isAdmin,
+}: AccountSummaryProps) {
+  return (
+    <>
+      <span className="flex items-center gap-2 text-sm text-foreground">
+        <span className="truncate">{displayUsername ?? name}</span>
+        {isAdmin ? <Badge variant="default">Admin</Badge> : null}
+      </span>
+      {email ? (
+        <span className="block truncate font-normal">{email}</span>
+      ) : null}
+    </>
+  );
+}
+
 export function UserMenu() {
   const router = useRouter();
   const { data: session } = authClient.useSession();
@@ -69,13 +95,12 @@ export function UserMenu() {
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuGroup>
           <DropdownMenuLabel>
-            <span className="flex items-center gap-2 text-sm text-foreground">
-              <span className="truncate">{displayUsername ?? name}</span>
-              {isAdminUser ? <Badge variant="default">Admin</Badge> : null}
-            </span>
-            {email ? (
-              <span className="block truncate font-normal">{email}</span>
-            ) : null}
+            <AccountSummary
+              name={name}
+              displayUsername={displayUsername}
+              email={email}
+              isAdmin={isAdminUser}
+            />
           </DropdownMenuLabel>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
