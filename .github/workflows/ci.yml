@@ -88,6 +88,9 @@ jobs:
           labels: ${{ steps.app.outputs.labels }}
           cache-from: type=gha,scope=runner
           cache-to: type=gha,mode=max,scope=runner
+          # Records what went into the image, verifiable with `docker buildx imagetools inspect`.
+          sbom: true
+          provenance: mode=max
 
       - id: migrator
         uses: docker/metadata-action@v5
@@ -107,3 +110,5 @@ jobs:
           labels: ${{ steps.migrator.outputs.labels }}
           cache-from: type=gha,scope=migrator
           cache-to: type=gha,mode=max,scope=migrator
+          sbom: true
+          provenance: mode=max
