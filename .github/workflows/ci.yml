@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Merges done by the auto-merge job use GITHUB_TOKEN, and those pushes do not
+  # start workflows. Dispatch this manually to publish after such a merge.
+  workflow_dispatch:
 
 jobs:
   ci:
@@ -49,7 +52,7 @@ jobs:
           cache-to: type=gha,mode=max
 
   publish:
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
     runs-on: ubuntu-latest
     permissions:
       contents: read
