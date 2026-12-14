@@ -4,8 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Merges done by the auto-merge job use GITHUB_TOKEN, and those pushes do not
-  # start workflows. Dispatch this manually to publish after such a merge.
+  # Merges done by the auto-merge job use GITHUB_TOKEN unless AUTO_MERGE_TOKEN
+  # is set, and GITHUB_TOKEN pushes do not start workflows. Dispatch this
+  # manually to publish after such a merge.
   workflow_dispatch:
 
 jobs:

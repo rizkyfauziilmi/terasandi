@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Enable auto-merge
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A merge made with GITHUB_TOKEN does not trigger the push workflow, so
+          # publish would never run. Prefer a PAT; fall back to the bot token.
+          GH_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN || secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
         run: gh pr merge "$PR" --auto --merge --repo "$GITHUB_REPOSITORY"
