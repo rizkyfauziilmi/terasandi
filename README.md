@@ -84,21 +84,37 @@ All variables live in `.env`; `.env.example` documents the full set.
 
 ## Scripts
 
-| Script                             | Description                                                                          |
-| ---------------------------------- | ------------------------------------------------------------------------------------ |
-| `pnpm dev`                         | Start the dev server.                                                                |
-| `pnpm build`                       | Production build (standalone output).                                                |
-| `pnpm start`                       | Not supported with standalone output; run `node .next/standalone/server.js` instead. |
-| `pnpm check`                       | Format check, lint, and build.                                                       |
-| `pnpm lint`                        | ESLint.                                                                              |
-| `pnpm format`                      | Format with Prettier.                                                                |
-| `pnpm db:up` / `db:down`           | Start / stop the Postgres container.                                                 |
-| `pnpm db:generate`                 | Generate a Drizzle migration from the schema.                                        |
-| `pnpm db:migrate`                  | Apply pending migrations.                                                            |
-| `pnpm db:push`                     | Push the schema directly. Local throwaway databases only; records no history.        |
-| `pnpm db:studio`                   | Open Drizzle Studio.                                                                 |
-| `pnpm storage:up` / `storage:down` | Start / stop the MinIO container.                                                    |
-| `pnpm docker:up` / `docker:down`   | Start / stop the whole compose stack.                                                |
+| Script                             | Description                                                                         |
+| ---------------------------------- | ----------------------------------------------------------------------------------- |
+| `pnpm dev`                         | Start the dev server.                                                               |
+| `pnpm build`                       | Production build (standalone output).                                               |
+| `pnpm start`                       | Serve the standalone build locally (`node .next/standalone/server.js`).             |
+| `pnpm check`                       | Format check, lint, and build.                                                      |
+| `pnpm lint`                        | ESLint.                                                                             |
+| `pnpm format`                      | Format with Prettier.                                                               |
+| `pnpm db:up` / `db:down`           | Start / stop the Postgres container.                                                |
+| `pnpm db:generate`                 | Generate a Drizzle migration from the schema.                                       |
+| `pnpm db:migrate`                  | Apply pending migrations.                                                           |
+| `pnpm db:push`                     | Push the schema directly. Local throwaway databases only; records no history.       |
+| `pnpm db:studio`                   | Open Drizzle Studio.                                                                |
+| `pnpm storage:up` / `storage:down` | Start / stop the MinIO container.                                                   |
+| `pnpm docker:up` / `docker:down`   | Start / stop the whole compose stack.                                               |
+| `pnpm prod:up` / `prod:down`       | Build and start / stop the production stack (see [Deployment](docs/deployment.md)). |
+| `pnpm prod:logs`                   | Follow production stack logs.                                                       |
+| `pnpm prod:migrate`                | Apply pending migrations in the production stack.                                   |
+
+## Deployment
+
+Self-host on a VPS or a LAN machine with Docker: app, Postgres, and MinIO in one
+compose stack, with migrations applied automatically before the app starts.
+
+```bash
+cp .env.production.example .env.production   # fill in secrets and public URLs
+pnpm prod:up
+```
+
+Full guide — LAN vs VPS, HTTPS, backups, upgrades, troubleshooting:
+[docs/deployment.md](docs/deployment.md).
 
 ## Project structure
 
