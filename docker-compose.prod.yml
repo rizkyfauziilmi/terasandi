@@ -3,10 +3,28 @@
 # Separate project name so volumes never collide with the dev stack above.
 name: terasandi-prod
 
+# Self-hosted hosts fill their disk with json-file logs otherwise.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# No container here needs new privileges, and the app binds a high port.
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
 services:
   postgres:
     image: postgres:18-alpine
     restart: unless-stopped
+    # Default 64mb shm makes parallel queries spill to disk.
+    shm_size: 256mb
+    # Give the checkpoint on shutdown time to finish; the default is 10s.
+    stop_grace_period: 1m
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env.production}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}
@@ -18,10 +36,12 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    logging: *logging
 
   minio:
     image: alpine/minio:RELEASE.2025-10-15T17-29-55Z
     restart: unless-stopped
+    stop_grace_period: 30s
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env.production}
@@ -44,6 +64,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    logging: *logging
 
   # Applies pending migrations before the app starts, then exits.
   migrate:
@@ -56,6 +77,8 @@ services:
       postgres:
         condition: service_healthy
     restart: "no"
+    <<: *hardening
+    logging: *logging
 
   app:
     image: ghcr.io/rizkyfauziilmi/terasandi:${TERASANDI_TAG:-latest}
@@ -63,6 +86,9 @@ services:
       context: .
       target: runner
     restart: unless-stopped
+    # PID 1 for the app, so signals and zombies are handled.
+    init: true
+    stop_grace_period: 30s
     env_file: .env.production
     ports:
       - "${APP_BIND:-0.0.0.0}:${APP_PORT:-3000}:3000"
@@ -73,6 +99,7 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+    # Compose owns the healthcheck: podman drops HEALTHCHECK from OCI images.
     healthcheck:
       test:
         [
@@ -85,6 +112,8 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+    <<: *hardening
+    logging: *logging
 
 volumes:
   postgres-data:

@@ -3,6 +3,8 @@ services:
     image: postgres:18-alpine
     container_name: terasandi-postgres
     restart: unless-stopped
+    shm_size: 256mb
+    stop_grace_period: 1m
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
@@ -16,6 +18,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   minio:
     image: alpine/minio:RELEASE.2025-10-15T17-29-55Z
@@ -39,6 +46,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   postgres-data:
