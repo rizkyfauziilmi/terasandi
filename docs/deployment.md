@@ -32,6 +32,28 @@ Two rules follow from that diagram:
 - `openssl` for secrets
 - LAN setup: the host's LAN IP; VPS setup: two DNS records
 
+## Automated install
+
+`install.sh` does steps 1-2 for you: writes `.env.production` with generated
+secrets and the right URLs, pulls the published images, starts the stack, and
+installs a systemd unit so it comes back after a reboot. No checkout needed:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/install.sh | bash
+```
+
+It opens a menu (LAN or VPS, then build or pull) when run in a terminal. Flags
+skip the menu: `--mode lan`, `--mode vps`, `--pull`, `--force`. It keeps an
+existing `.env.production` unless you pass `--force`. Run as root on a VPS with
+Docker; as your own user it installs a user unit and enables lingering. The
+manual steps below remain the reference for what it changes.
+
+In image mode the script writes `terasandi-compose.yml` next to `.env.production`
+and pulls `ghcr.io/rizkyfauziilmi/terasandi` plus `-migrator`. Set
+`TERASANDI_TAG=v1.2.3` in `.env.production` to pin a release instead of `latest`,
+then re-run the script. Upgrading is the same command; the pulled image is used
+on the next start.
+
 ## Step 1 — Environment
 
 ```bash

@@ -105,15 +105,23 @@ All variables live in `.env`; `.env.example` documents the full set.
 
 ## Deployment
 
-Self-host on a VPS or a LAN machine with Docker: app, Postgres, and MinIO in one
-compose stack, with migrations applied automatically before the app starts.
+Self-host on a VPS or a LAN machine. The images are published on GHCR, so the
+installer runs on its own, no checkout needed. It shows a menu when run in a
+terminal and asks for the mode, then for the images:
 
 ```bash
-cp .env.production.example .env.production   # fill in secrets and public URLs
-pnpm prod:up
+curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/install.sh | bash
 ```
 
-Full guide — LAN vs VPS, HTTPS, backups, upgrades, troubleshooting:
+Add flags to skip the prompts, e.g. `| bash -s -- --mode vps` on a server with
+domains and a reverse proxy.
+
+The script writes `.env.production` with generated secrets, starts app +
+Postgres + MinIO, and installs a systemd unit so the stack comes back after a
+reboot. Open the URL it prints and create the first account; that account
+becomes the root admin.
+
+Full guide — HTTPS, reverse proxy, backups, upgrades, troubleshooting:
 [docs/deployment.md](docs/deployment.md).
 
 ## Project structure
