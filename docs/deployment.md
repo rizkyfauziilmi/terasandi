@@ -48,11 +48,13 @@ existing `.env.production` unless you pass `--force`. Run as root on a VPS with
 Docker; as your own user it installs a user unit and enables lingering. The
 manual steps below remain the reference for what it changes.
 
-In image mode the script writes `terasandi-compose.yml` next to `.env.production`
-and pulls `ghcr.io/rizkyfauziilmi/terasandi` plus `-migrator`. Set
+In image mode the script downloads `docker-compose.prod.yml` as
+`terasandi-compose.yml` next to `.env.production` and pulls
+`ghcr.io/rizkyfauziilmi/terasandi` plus `-migrator`. Set
 `TERASANDI_TAG=v1.2.3` in `.env.production` to pin a release instead of `latest`,
 then re-run the script. Upgrading is the same command; the pulled image is used
-on the next start.
+on the next start. Re-running the script downloads the compose file again, so
+compose changes ship with the install.
 
 ## Uninstall
 
@@ -317,3 +319,8 @@ Volumes are project-scoped (`terasandi-prod_postgres-data`,
 - Rotate `BETTER_AUTH_SECRET` only by signing everyone out; existing sessions
   become invalid.
 - Treat the SQL dump and the MinIO archive as sensitive data.
+- The app and `migrate` containers run with `no-new-privileges`, no Linux
+  capabilities, and as a non-root user. Postgres and MinIO keep their upstream
+  defaults.
+- Every service rotates its logs (`json-file`, 3 files of 10 MB), so a busy host
+  cannot fill its disk with logs.
