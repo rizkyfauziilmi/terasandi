@@ -31,14 +31,24 @@ export function AppBreadcrumb() {
   const pathname = usePathname();
   const segments = pathname.split("/").filter(Boolean);
 
-  const crumbs = [
-    { href: "/", label: "My drive", isLast: segments.length === 0 },
-    ...segments.map((segment, index) => ({
-      href: `/${segments.slice(0, index + 1).join("/")}`,
-      label: formatSegment(segment),
-      isLast: index === segments.length - 1,
-    })),
-  ];
+  const isFilePreview =
+    segments.length === 3 &&
+    segments[0] === "files" &&
+    segments[2] === "preview";
+
+  const crumbs = isFilePreview
+    ? [
+        { href: "/", label: "My drive", isLast: false },
+        { href: pathname, label: "Preview", isLast: true },
+      ]
+    : [
+        { href: "/", label: "My drive", isLast: segments.length === 0 },
+        ...segments.map((segment, index) => ({
+          href: `/${segments.slice(0, index + 1).join("/")}`,
+          label: formatSegment(segment),
+          isLast: index === segments.length - 1,
+        })),
+      ];
 
   return (
     <Breadcrumb className="min-w-0">

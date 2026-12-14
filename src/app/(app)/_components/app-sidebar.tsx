@@ -46,6 +46,61 @@ const NAV_ITEMS: NavItem[] = [
   { title: "Trash", icon: Trash2Icon },
 ];
 
+function SidebarNavMenu({ pathname }: { pathname: string }) {
+  return (
+    <SidebarContent>
+      <SidebarGroup>
+        <SidebarGroupLabel>Workspace</SidebarGroupLabel>
+        <SidebarGroupContent>
+          <SidebarMenu>
+            {NAV_ITEMS.map((item) => (
+              <SidebarMenuItem key={item.title}>
+                <SidebarMenuButton
+                  tooltip={item.title}
+                  isActive={item.href === pathname}
+                  render={item.href ? <Link href={item.href} /> : undefined}
+                  onClick={
+                    item.href
+                      ? undefined
+                      : () =>
+                          notifyInfo(
+                            `${item.title} is not connected yet.`,
+                            "drive-nav",
+                          )
+                  }
+                >
+                  <item.icon />
+                  <span>{item.title}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
+    </SidebarContent>
+  );
+}
+
+function StorageUsage() {
+  return (
+    <SidebarFooter className="group-data-[collapsible=icon]:hidden">
+      <SidebarGroup className="p-0">
+        <SidebarGroupLabel>Storage</SidebarGroupLabel>
+        <SidebarGroupContent className="flex flex-col gap-2 px-2">
+          <Progress
+            value={STORAGE_PERCENT}
+            aria-label="Storage used"
+            getAriaValueText={() => `${STORAGE_PERCENT}% used`}
+          />
+          <p className="text-xs text-muted-foreground">
+            {STORAGE_USED_GB} GB of {STORAGE_TOTAL_GB} GB used
+          </p>
+        </SidebarGroupContent>
+      </SidebarGroup>
+    </SidebarFooter>
+  );
+}
+
 export function AppSidebar() {
   const pathname = usePathname();
 
@@ -65,52 +120,8 @@ export function AppSidebar() {
         </SidebarMenu>
       </SidebarHeader>
 
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>Workspace</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {NAV_ITEMS.map((item) => (
-                <SidebarMenuItem key={item.title}>
-                  <SidebarMenuButton
-                    tooltip={item.title}
-                    isActive={item.href === pathname}
-                    render={item.href ? <Link href={item.href} /> : undefined}
-                    onClick={
-                      item.href
-                        ? undefined
-                        : () =>
-                            notifyInfo(
-                              `${item.title} is not connected yet.`,
-                              "drive-nav",
-                            )
-                    }
-                  >
-                    <item.icon />
-                    <span>{item.title}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      </SidebarContent>
-
-      <SidebarFooter className="group-data-[collapsible=icon]:hidden">
-        <SidebarGroup className="p-0">
-          <SidebarGroupLabel>Storage</SidebarGroupLabel>
-          <SidebarGroupContent className="flex flex-col gap-2 px-2">
-            <Progress
-              value={STORAGE_PERCENT}
-              aria-label="Storage used"
-              getAriaValueText={() => `${STORAGE_PERCENT}% used`}
-            />
-            <p className="text-xs text-muted-foreground">
-              {STORAGE_USED_GB} GB of {STORAGE_TOTAL_GB} GB used
-            </p>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      </SidebarFooter>
+      <SidebarNavMenu pathname={pathname} />
+      <StorageUsage />
 
       <SidebarRail />
     </Sidebar>

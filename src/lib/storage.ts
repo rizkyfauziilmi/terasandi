@@ -1,0 +1,116 @@
+import {
+  CreateBucketCommand,
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadBucketCommand,
+  HeadObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
+import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+
+const BUCKET = process.env.S3_BUCKET || "terasandi";
+
+// Presigned URLs are signed for S3_ENDPOINT, so it must be reachable from the
+// browser. The app server never proxies file bytes.
+export const UPLOAD_URL_TTL_SECONDS = 10 * 60;
+export const READ_URL_TTL_SECONDS = 60 * 60;
+
+const globalForStorage = globalThis as unknown as {
+  s3?: S3Client;
+  bucketReady?: Promise<void>;
+};
+
+export const s3 =
+  globalForStorage.s3 ??
+  new S3Client({
+    endpoint: process.env.S3_ENDPOINT,
+    region: process.env.S3_REGION || "us-east-1",
+    forcePathStyle: process.env.S3_FORCE_PATH_STYLE !== "false",
+    credentials: {
+      accessKeyId: process.env.S3_ACCESS_KEY_ID || "",
+      secretAccessKey: process.env.S3_SECRET_ACCESS_KEY || "",
+    },
+  });
+
+if (process.env.NODE_ENV !== "production") globalForStorage.s3 = s3;
+
+async function createBucketIfMissing() {
+  try {
+    await s3.send(new HeadBucketCommand({ Bucket: BUCKET }));
+  } catch {
+    await s3.send(new CreateBucketCommand({ Bucket: BUCKET }));
+  }
+}
+
+export function ensureBucket() {
+  if (!globalForStorage.bucketReady) {
+    globalForStorage.bucketReady = createBucketIfMissing().catch((error) => {
+      globalForStorage.bucketReady = undefined;
+      throw error;
+    });
+  }
+
+  return globalForStorage.bucketReady;
+}
+
+// Presigned POST (not PUT) so the size limit is enforced by storage, not just
+// by the client.
+export async function createUploadUrl(key: string, maxBytes: number) {
+  return createPresignedPost(s3, {
+    Bucket: BUCKET,
+    Key: key,
+    Expires: UPLOAD_URL_TTL_SECONDS,
+    Conditions: [["content-length-range", 1, maxBytes]],
+  });
+}
+
+export async function createReadUrl(
+  key: string,
+  options: { contentDisposition: string; contentType: string },
+) {
+  return getSignedUrl(
+    s3,
+    new GetObjectCommand({
+      Bucket: BUCKET,
+      Key: key,
+      ResponseContentDisposition: options.contentDisposition,
+      ResponseContentType: options.contentType,
+    }),
+    { expiresIn: READ_URL_TTL_SECONDS },
+  );
+}
+
+// Deleting a key that is already gone succeeds, so retries stay safe.
+export async function deleteObject(key: string) {
+  await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
+}
+
+export async function objectSize(key: string) {
+  try {
+    const object = await s3.send(
+      new HeadObjectCommand({ Bucket: BUCKET, Key: key }),
+    );
+
+    return object.ContentLength ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Reads the first bytes of an object, enough for magic-number sniffing.
+export async function readObjectHead(key: string, bytes: number) {
+  const object = await s3.send(
+    new GetObjectCommand({
+      Bucket: BUCKET,
+      Key: key,
+      Range: `bytes=0-${bytes - 1}`,
+    }),
+  );
+
+  if (!object.Body) {
+    return null;
+  }
+
+  return object.Body.transformToByteArray();
+}
