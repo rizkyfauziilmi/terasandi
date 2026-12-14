@@ -54,6 +54,26 @@ and pulls `ghcr.io/rizkyfauziilmi/terasandi` plus `-migrator`. Set
 then re-run the script. Upgrading is the same command; the pulled image is used
 on the next start.
 
+## Uninstall
+
+`uninstall.sh` mirrors the installer: it stops and disables the systemd unit,
+runs `compose down`, and leaves your data alone.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/uninstall.sh | bash -s -- --dry-run
+curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/uninstall.sh | bash
+```
+
+| Flag        | Effect                                                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `--purge`   | Also deletes the Postgres and MinIO volumes, `.env.production`, and the generated `terasandi-compose.yml`. Irreversible. |
+| `--yes`     | Skips the confirmation. Required when there is no terminal.                                                              |
+| `--dry-run` | Prints the commands instead of running them.                                                                             |
+
+Without `--purge` a later `install.sh` picks the same volumes back up. The
+pulled `ghcr.io/rizkyfauziilmi/terasandi` images and the lingering setting stay
+behind; remove them by hand if you want the host clean.
+
 ## Step 1 — Environment
 
 ```bash

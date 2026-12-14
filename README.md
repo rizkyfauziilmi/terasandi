@@ -121,6 +121,10 @@ Postgres + MinIO, and installs a systemd unit so the stack comes back after a
 reboot. Open the URL it prints and create the first account; that account
 becomes the root admin.
 
+`uninstall.sh` reverses it: it stops and removes the unit and the containers and
+keeps your data, unless you pass `--purge` to delete the volumes and
+`.env.production` too. Add `--dry-run` to see what it would do.
+
 Full guide — HTTPS, reverse proxy, backups, upgrades, troubleshooting:
 [docs/deployment.md](docs/deployment.md).
 
