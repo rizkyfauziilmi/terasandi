@@ -128,15 +128,19 @@ if [ -n "$COMPOSE_FILE" ] && [ "${#COMPOSE[@]}" -gt 0 ]; then
   if [ -f "$ENV_FILE" ]; then
     COMPOSE_ARGS=(--env-file "$ENV_FILE" "${COMPOSE_ARGS[@]}")
   fi
-  DOWN=(down)
+  # The unit's ExecStop already runs compose down, so by now the containers are
+  # usually gone and a second down only prints "no such container" errors.
+  # --purge still runs down -v: it deletes the volumes even with no containers.
   if [ "$PURGE" -eq 1 ]; then
-    DOWN=(down -v)
     VOLUMES_PURGED=1
     log "removing containers and volumes"
-  else
+    run "${COMPOSE[@]}" "${COMPOSE_ARGS[@]}" down -v
+  elif [ "$DRY" -eq 1 ] || [ -n "$("${COMPOSE[@]}" "${COMPOSE_ARGS[@]}" ps -q 2>/dev/null || true)" ]; then
     log "removing containers"
+    run "${COMPOSE[@]}" "${COMPOSE_ARGS[@]}" down
+  else
+    log "no containers left to remove"
   fi
-  run "${COMPOSE[@]}" "${COMPOSE_ARGS[@]}" "${DOWN[@]}"
 elif [ "$PURGE" -eq 1 ]; then
   echo "warning: no compose file, so volumes were not deleted; remove them by hand if needed" >&2
 fi
