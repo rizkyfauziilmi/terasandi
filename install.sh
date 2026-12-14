@@ -48,17 +48,28 @@ done
 log() { printf '\n==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
-if [ -z "$MODE" ]; then
-  if [ ! -t 0 ]; then
-    die "--mode is required without a terminal (lan or vps)"
+# stdin is the script itself when piped (curl | bash), so prompts read the
+# terminal directly. Without one, the installer must be non-interactive.
+HAS_TTY=0
+if (exec </dev/tty) 2>/dev/null; then HAS_TTY=1; fi
+
+ask() {
+  printf '%b' "$2"
+  if [ "$HAS_TTY" -eq 1 ]; then
+    IFS= read -r "$1" </dev/tty
+  else
+    IFS= read -r "$1"
   fi
+}
+
+if [ -z "$MODE" ]; then
+  [ "$HAS_TTY" -eq 1 ] || die "--mode is required without a terminal (lan or vps)"
   INTERACTIVE=1
   printf 'Terasandi install\n\n'
   printf '  1) LAN  - this machine on your local network (auto-detects its IP)\n'
   printf '  2) VPS  - public server with domains and HTTPS\n'
   printf '  3) Quit\n\n'
-  printf 'Choose [1-3]: '
-  read -r CHOICE
+  ask CHOICE 'Choose [1-3]: '
   case "$CHOICE" in
     1) MODE=lan ;;
     2) MODE=vps ;;
@@ -96,8 +107,7 @@ if [ -f Dockerfile ] && [ -f docker-compose.prod.yml ]; then
     printf '\nHow should the images be obtained?\n\n'
     printf '  1) Build from this checkout\n'
     printf '  2) Pull published ghcr.io images\n\n'
-    printf 'Choose [1-2] (default 1): '
-    read -r CHOICE
+    ask CHOICE 'Choose [1-2] (default 1): '
     case "$CHOICE" in
       2) ACTION=pull ;;
       *) ACTION=build ;;
@@ -226,10 +236,9 @@ else
     MINIO_BIND=0.0.0.0
     log "LAN mode, host $HOST_IP"
   else
-    printf 'App hostname (e.g. app.example.com): '
-    read -r APP_HOST
-    printf 'Storage hostname (e.g. s3.example.com): '
-    read -r S3_HOST
+    [ "$HAS_TTY" -eq 1 ] || die "VPS mode needs a terminal to ask for hostnames"
+    ask APP_HOST 'App hostname (e.g. app.example.com): '
+    ask S3_HOST 'Storage hostname (e.g. s3.example.com): '
     [ -n "$APP_HOST" ] && [ -n "$S3_HOST" ] || die "both hostnames are required"
     APP_URL="https://$APP_HOST"
     S3_URL="https://$S3_HOST"
@@ -311,8 +320,7 @@ if [ "$INTERACTIVE" -eq 1 ]; then
   printf '  images:   %s\n' "$ACTION"
   printf '  files:    %s, %s\n' "$(pwd)/$COMPOSE_FILE" "$(pwd)/$ENV_FILE"
   printf '  autostart: %s\n' "$UNIT_NAME.service"
-  printf '\nProceed? [Y/n] '
-  read -r ANSWER
+  ask ANSWER '\nProceed? [Y/n] '
   case "$ANSWER" in
     n|N|no|NO) exit 0 ;;
   esac
