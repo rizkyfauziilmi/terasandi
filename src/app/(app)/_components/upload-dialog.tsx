@@ -48,6 +48,11 @@ type PendingFile = {
   error?: string;
 };
 
+// React key only. crypto.randomUUID is unavailable over plain HTTP on a LAN IP,
+// so a session counter is enough.
+let pendingId = 0;
+const nextId = () => `pending-${++pendingId}`;
+
 type UploadDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -63,7 +68,7 @@ function toPendingFiles(
   return files.map((file) =>
     file.size < 1
       ? {
-          id: crypto.randomUUID(),
+          id: nextId(),
           file,
           status: "rejected" as const,
           progress: 0,
@@ -71,14 +76,14 @@ function toPendingFiles(
         }
       : file.size > maxFileSizeBytes
         ? {
-            id: crypto.randomUUID(),
+            id: nextId(),
             file,
             status: "rejected" as const,
             progress: 0,
             error: `File is larger than ${maxFileSizeMb} MB.`,
           }
         : {
-            id: crypto.randomUUID(),
+            id: nextId(),
             file,
             status: "idle" as const,
             progress: 0,
