@@ -29,8 +29,16 @@ function roleIncludesAdmin(role: unknown) {
   return isAdmin(typeof role === "string" ? role : null);
 }
 
+// Better Auth splits the env var on commas without trimming, so a space after
+// a comma would silently drop that origin. Trim it here as well.
+const trustedOrigins = (process.env.BETTER_AUTH_TRUSTED_ORIGINS ?? "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "pg", schema }),
+  trustedOrigins,
   emailAndPassword: {
     enabled: true,
     autoSignIn: false,
