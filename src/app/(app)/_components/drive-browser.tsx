@@ -84,6 +84,7 @@ import {
 import { notifyError, notifyInfo, notifySuccess } from "@/lib/notify";
 
 import { UploadDialog } from "./upload-dialog";
+import { useFileDrop } from "./use-file-drop";
 
 function notifyNotConnected(action: string) {
   notifyInfo(`${action} is not connected yet.`, FILE_TOAST_ID);
@@ -490,10 +491,26 @@ export function DriveBrowser({
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [droppedFiles, setDroppedFiles] = useState<File[]>([]);
   const [renameTarget, setRenameTarget] = useState<FileRecord | null>(null);
   const [isRenaming, setIsRenaming] = useState(false);
   const [deleteTargets, setDeleteTargets] = useState<FileRecord[] | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  // Dialog is portaled, but React events still bubble to this container, so
+  // the page drop target stays off while the dialog handles its own drops.
+  const drop = useFileDrop(
+    (files) => {
+      setDroppedFiles(files);
+      setUploadOpen(true);
+    },
+    { enabled: !uploadOpen },
+  );
+
+  function handleUploadOpenChange(next: boolean) {
+    setUploadOpen(next);
+    if (!next) setDroppedFiles([]);
+  }
 
   const files = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -580,7 +597,10 @@ export function DriveBrowser({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 md:p-8">
+    <div
+      className="relative mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 md:p-8"
+      {...drop.handlers}
+    >
       <DriveHeader onUpload={() => setUploadOpen(true)} />
 
       <Card>
@@ -630,9 +650,20 @@ export function DriveBrowser({
 
       <UploadDialog
         open={uploadOpen}
-        onOpenChange={setUploadOpen}
+        onOpenChange={handleUploadOpenChange}
         maxFileSizeMb={maxFileSizeMb}
+        initialFiles={droppedFiles}
       />
+
+      {drop.isDragging ? (
+        <div className="pointer-events-none absolute inset-2 z-10 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary bg-background/85 text-center">
+          <UploadIcon className="size-6 text-muted-foreground" />
+          <p className="font-medium">Drop files to upload</p>
+          <p className="text-sm text-muted-foreground">
+            Review them in the upload dialog before uploading.
+          </p>
+        </div>
+      ) : null}
 
       {renameTarget ? (
         <RenameFileDialog

@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2Icon, PlusIcon, UploadIcon, XIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { FileTypeIcon } from "@/components/file-icon";
 import {
@@ -36,6 +36,8 @@ import { completeUpload, createUpload } from "@/app/(app)/actions";
 import { formatBytes } from "@/lib/files";
 import { notifyError, notifySuccess } from "@/lib/notify";
 
+import { useFileDrop } from "./use-file-drop";
+
 type UploadStatus = "idle" | "uploading" | "done" | "error" | "rejected";
 
 type PendingFile = {
@@ -50,7 +52,39 @@ type UploadDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   maxFileSizeMb: number;
+  initialFiles?: File[];
 };
+
+function toPendingFiles(
+  files: File[],
+  maxFileSizeMb: number,
+  maxFileSizeBytes: number,
+): PendingFile[] {
+  return files.map((file) =>
+    file.size < 1
+      ? {
+          id: crypto.randomUUID(),
+          file,
+          status: "rejected" as const,
+          progress: 0,
+          error: "File is empty.",
+        }
+      : file.size > maxFileSizeBytes
+        ? {
+            id: crypto.randomUUID(),
+            file,
+            status: "rejected" as const,
+            progress: 0,
+            error: `File is larger than ${maxFileSizeMb} MB.`,
+          }
+        : {
+            id: crypto.randomUUID(),
+            file,
+            status: "idle" as const,
+            progress: 0,
+          },
+  );
+}
 
 function postToStorage(
   url: string,
@@ -251,14 +285,38 @@ export function UploadDialog({
   open,
   onOpenChange,
   maxFileSizeMb,
+  initialFiles,
 }: UploadDialogProps) {
   const [pending, setPending] = useState<PendingFile[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const seededRef = useRef<File[] | null>(null);
 
   const maxFileSizeBytes = maxFileSizeMb * 1024 * 1024;
   const isUploading = pending.some((item) => item.status === "uploading");
   const uploadableCount = pending.filter(isUploadable).length;
   const canUpload = uploadableCount > 0 && !isUploading;
+
+  // The zone stays active while uploading so a dropped file cannot navigate the
+  // browser away mid-upload; the drop is then ignored and the overlay hidden.
+  const drop = useFileDrop((files) => {
+    if (isUploading) return;
+    setPending((current) => [
+      ...current,
+      ...toPendingFiles(files, maxFileSizeMb, maxFileSizeBytes),
+    ]);
+  });
+
+  useEffect(() => {
+    if (!open || !initialFiles?.length || seededRef.current === initialFiles) {
+      return;
+    }
+
+    seededRef.current = initialFiles;
+    setPending((current) => [
+      ...current,
+      ...toPendingFiles(initialFiles, maxFileSizeMb, maxFileSizeBytes),
+    ]);
+  }, [open, initialFiles, maxFileSizeMb, maxFileSizeBytes]);
 
   function handleOpenChange(next: boolean) {
     if (!next && isUploading) return;
@@ -269,32 +327,10 @@ export function UploadDialog({
   function addFiles(list: FileList | null) {
     if (!list?.length) return;
 
-    const added = Array.from(list).map((file) =>
-      file.size < 1
-        ? {
-            id: crypto.randomUUID(),
-            file,
-            status: "rejected" as const,
-            progress: 0,
-            error: "File is empty.",
-          }
-        : file.size > maxFileSizeBytes
-          ? {
-              id: crypto.randomUUID(),
-              file,
-              status: "rejected" as const,
-              progress: 0,
-              error: `File is larger than ${maxFileSizeMb} MB.`,
-            }
-          : {
-              id: crypto.randomUUID(),
-              file,
-              status: "idle" as const,
-              progress: 0,
-            },
-    );
-
-    setPending((current) => [...current, ...added]);
+    setPending((current) => [
+      ...current,
+      ...toPendingFiles(Array.from(list), maxFileSizeMb, maxFileSizeBytes),
+    ]);
   }
 
   function removeFile(id: string) {
@@ -366,7 +402,11 @@ export function UploadDialog({
       onOpenChange={handleOpenChange}
       disablePointerDismissal={isUploading}
     >
-      <DialogContent className="sm:max-w-md" showCloseButton={!isUploading}>
+      <DialogContent
+        className="sm:max-w-md"
+        showCloseButton={!isUploading}
+        {...drop.handlers}
+      >
         <DialogHeader>
           <DialogTitle>Upload files</DialogTitle>
           <DialogDescription>
@@ -403,6 +443,13 @@ export function UploadDialog({
           fileCount={uploadableCount}
           onUpload={uploadAll}
         />
+
+        {drop.isDragging && !isUploading ? (
+          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-primary bg-popover/95 text-sm font-medium">
+            <UploadIcon className="size-5 text-muted-foreground" />
+            Drop files here
+          </div>
+        ) : null}
       </DialogContent>
     </Dialog>
   );
