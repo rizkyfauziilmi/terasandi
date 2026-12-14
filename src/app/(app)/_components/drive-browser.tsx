@@ -98,7 +98,7 @@ function DriveHeader({ onUpload }: { onUpload: () => void }) {
           My drive
         </h1>
         <p className="text-sm text-muted-foreground">
-          Upload, organize, and share your files.
+          Drag files anywhere on this page to upload, or use Upload.
         </p>
       </div>
       <Button onClick={onUpload} aria-label="Upload files">
@@ -343,7 +343,7 @@ function EmptyFiles() {
         </EmptyMedia>
         <EmptyTitle>No files yet</EmptyTitle>
         <EmptyDescription>
-          Upload your first file to store it in My drive.
+          Drag files here or use Upload to store your first file in My drive.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>

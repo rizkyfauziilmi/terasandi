@@ -37,6 +37,7 @@ import { formatBytes } from "@/lib/files";
 import { notifyError, notifySuccess } from "@/lib/notify";
 
 import { useFileDrop } from "./use-file-drop";
+import { Input } from "@/components/ui/input";
 
 type UploadStatus = "idle" | "uploading" | "done" | "error" | "rejected";
 
@@ -179,7 +180,8 @@ function EmptySelection() {
         </EmptyMedia>
         <EmptyTitle>No files selected</EmptyTitle>
         <EmptyDescription>
-          Add files from your device to upload them to My drive.
+          Drag files here or add them from your device to upload them to My
+          drive.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>
@@ -415,11 +417,11 @@ export function UploadDialog({
         <DialogHeader>
           <DialogTitle>Upload files</DialogTitle>
           <DialogDescription>
-            Add the files you want to upload, then start the upload.
+            Drag files here or add them from your device, then start the upload.
           </DialogDescription>
         </DialogHeader>
 
-        <input
+        <Input
           ref={inputRef}
           type="file"
           multiple
