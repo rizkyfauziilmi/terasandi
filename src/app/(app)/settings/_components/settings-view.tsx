@@ -470,7 +470,7 @@ function ConfirmActionDialog({
         : "Revoke sessions?";
   const description =
     action?.action === "remove"
-      ? `This deletes ${action.user.name}'s account. This cannot be undone.`
+      ? `This permanently deletes ${action.user.name}'s account, their sessions, and every file they uploaded. This cannot be undone.`
       : action?.action === "make-admin"
         ? `${action.user.name} will get full admin access.`
         : `All active sessions for ${action?.user.name} will be signed out.`;
