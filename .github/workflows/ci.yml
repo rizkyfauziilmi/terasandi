@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   # Merges land on main by hand, so every merge produces a push event and
   # publish runs. Adding auto-merge back would merge with GITHUB_TOKEN, and
