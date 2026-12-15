@@ -19,8 +19,11 @@ import {
   sanitizeFileName,
   serializeFile,
   SHARE_EXPIRY_OPTIONS,
+  SHARE_PASSWORD_MAX,
+  SHARE_PASSWORD_MIN,
   type FileRecord,
 } from "@/lib/files/record";
+import { hashSharePassword } from "@/lib/files/share-access";
 import {
   createReadUrl,
   createUploadUrl,
@@ -290,6 +293,52 @@ export async function setShareLink(
   return { token, expiresAt: expiresAt?.toISOString() ?? null };
 }
 
+// Sets or clears the extra password a shared link asks for. A link must exist
+// first, because the password only guards an already-public URL.
+export async function setSharePassword(
+  id: string,
+  password: string | null,
+): Promise<{ error?: string }> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  if (
+    password !== null &&
+    (password.length < SHARE_PASSWORD_MIN ||
+      password.length > SHARE_PASSWORD_MAX)
+  ) {
+    return {
+      error: `Password must be ${SHARE_PASSWORD_MIN}-${SHARE_PASSWORD_MAX} characters.`,
+    };
+  }
+
+  const row = await getFileById(id, userId);
+
+  if (!row) {
+    return { error: "File not found" };
+  }
+
+  if (!row.shareToken) {
+    return { error: "Create a link before adding a password." };
+  }
+
+  await db
+    .update(file)
+    .set({
+      sharePasswordHash:
+        password === null ? null : await hashSharePassword(password),
+    })
+    .where(and(eq(file.id, id), eq(file.userId, userId)));
+
+  revalidatePath("/shared");
+  revalidatePath(`/files/${id}/preview`);
+
+  return {};
+}
+
 export async function revokeShare(id: string): Promise<{ error?: string }> {
   const userId = await currentUserId();
 
@@ -299,7 +348,7 @@ export async function revokeShare(id: string): Promise<{ error?: string }> {
 
   const [row] = await db
     .update(file)
-    .set({ shareToken: null, shareExpiresAt: null })
+    .set({ shareToken: null, shareExpiresAt: null, sharePasswordHash: null })
     .where(and(eq(file.id, id), eq(file.userId, userId)))
     .returning({ id: file.id });
 
@@ -325,7 +374,12 @@ export async function trashFile(id: string): Promise<{ error?: string }> {
 
   const [row] = await db
     .update(file)
-    .set({ deletedAt: new Date(), shareToken: null, shareExpiresAt: null })
+    .set({
+      deletedAt: new Date(),
+      shareToken: null,
+      shareExpiresAt: null,
+      sharePasswordHash: null,
+    })
     .where(
       and(eq(file.id, id), eq(file.userId, userId), isNull(file.deletedAt)),
     )

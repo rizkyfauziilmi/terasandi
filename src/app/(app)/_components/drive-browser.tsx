@@ -1,5 +1,6 @@
 "use client";
 
+import { zodResolver } from "@hookform/resolvers/zod";
 import {
   DownloadIcon,
   EyeIcon,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { Controller, useForm } from "react-hook-form";
 
 import { FileTypeIcon } from "@/components/file-icon";
 import {
@@ -60,6 +62,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   InputGroup,
@@ -92,6 +95,7 @@ import { notifyError, notifyInfo, notifySuccess } from "@/lib/ui/notify";
 import { UploadDialog } from "./upload-dialog";
 import { useFileDrop } from "./use-file-drop";
 import { ShareDialog } from "./share-dialog";
+import { renameFileSchema, type RenameFileValues } from "./rename-file-schema";
 
 function notifyNotConnected(action: string) {
   notifyInfo(`${action} is not connected yet.`, FILE_TOAST_ID);
@@ -461,8 +465,11 @@ function RenameFileDialog({
   onOpenChange,
   onConfirm,
 }: RenameFileDialogProps) {
-  const [name, setName] = useState(file.name);
-  const trimmed = name.trim();
+  const form = useForm<RenameFileValues>({
+    resolver: zodResolver(renameFileSchema),
+    mode: "onChange",
+    defaultValues: { name: file.name },
+  });
 
   return (
     <Dialog
@@ -474,11 +481,7 @@ function RenameFileDialog({
       <DialogContent className="sm:max-w-md">
         <form
           className="flex flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!trimmed || isRenaming) return;
-            onConfirm(trimmed);
-          }}
+          onSubmit={form.handleSubmit((values) => onConfirm(values.name))}
         >
           <DialogHeader>
             <DialogTitle>Rename file</DialogTitle>
@@ -486,13 +489,26 @@ function RenameFileDialog({
               Enter a new name for “{file.name}”.
             </DialogDescription>
           </DialogHeader>
-          <Input
-            autoFocus
-            value={name}
-            maxLength={255}
-            disabled={isRenaming}
-            aria-label="File name"
-            onChange={(event) => setName(event.target.value)}
+          <Controller
+            name="name"
+            control={form.control}
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel htmlFor="rename-file" className="sr-only">
+                  File name
+                </FieldLabel>
+                <Input
+                  {...field}
+                  id="rename-file"
+                  autoFocus
+                  disabled={isRenaming}
+                  aria-invalid={fieldState.invalid}
+                />
+                {fieldState.invalid && (
+                  <FieldError errors={[fieldState.error]} />
+                )}
+              </Field>
+            )}
           />
           <DialogFooter>
             <DialogClose
@@ -502,7 +518,7 @@ function RenameFileDialog({
             >
               Cancel
             </DialogClose>
-            <Button type="submit" disabled={!trimmed || isRenaming}>
+            <Button type="submit" disabled={isRenaming}>
               {isRenaming ? "Renaming…" : "Rename"}
             </Button>
           </DialogFooter>

@@ -1,13 +1,16 @@
 "use client";
 
+import { zodResolver } from "@hookform/resolvers/zod";
 import {
   CheckIcon,
   CopyIcon,
   LinkIcon,
   LoaderCircleIcon,
+  LockIcon,
   Share2Icon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Controller, useForm } from "react-hook-form";
 
 import {
   AlertDialog,
@@ -28,11 +31,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
+import {
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -41,7 +51,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { revokeShare, setShareLink } from "@/app/(app)/actions";
+import { Separator } from "@/components/ui/separator";
+import {
+  revokeShare,
+  setShareLink,
+  setSharePassword,
+} from "@/app/(app)/actions";
 import { copyText } from "@/lib/ui/clipboard";
 import {
   FILE_TOAST_ID,
@@ -50,6 +65,11 @@ import {
   type FileRecord,
 } from "@/lib/files/record";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
+
+import {
+  sharePasswordSchema,
+  type SharePasswordValues,
+} from "./share-dialog-schema";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -106,6 +126,13 @@ export function ShareDialog({ file, open, onOpenChange }: ShareDialogProps) {
   const [isRevoking, setIsRevoking] = useState(false);
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [hasPassword, setHasPassword] = useState(file.sharePassword);
+  const [isPasswordSaving, setIsPasswordSaving] = useState(false);
+  const passwordForm = useForm<SharePasswordValues>({
+    resolver: zodResolver(sharePasswordSchema),
+    mode: "onChange",
+    defaultValues: { password: "" },
+  });
   // Rendered only after a click, so the server/client origin difference never
   // reaches hydration.
   const [origin] = useState(() =>
@@ -172,6 +199,34 @@ export function ShareDialog({ file, open, onOpenChange }: ShareDialogProps) {
     }
   }
 
+  async function applyPassword(nextPassword: string | null) {
+    if (isPasswordSaving) return;
+
+    setIsPasswordSaving(true);
+
+    try {
+      const result = await setSharePassword(file.id, nextPassword);
+
+      if (result.error) {
+        throw new Error(result.error);
+      }
+
+      setHasPassword(nextPassword !== null);
+      passwordForm.reset();
+      notifySuccess(
+        nextPassword === null ? "Link password removed." : "Link password set.",
+        FILE_TOAST_ID,
+      );
+    } catch (error) {
+      notifyError(
+        error instanceof Error ? error.message : "Could not update password.",
+        FILE_TOAST_ID,
+      );
+    } finally {
+      setIsPasswordSaving(false);
+    }
+  }
+
   async function handleRevoke() {
     if (isRevoking) return;
 
@@ -187,6 +242,8 @@ export function ShareDialog({ file, open, onOpenChange }: ShareDialogProps) {
       setToken(null);
       setExpiresAt(null);
       setExpiryValue("never");
+      setHasPassword(false);
+      passwordForm.reset();
       setConfirmRevoke(false);
       notifySuccess("Public link revoked.", FILE_TOAST_ID);
     } catch (error) {
@@ -206,7 +263,9 @@ export function ShareDialog({ file, open, onOpenChange }: ShareDialogProps) {
           <DialogHeader>
             <DialogTitle>Share file</DialogTitle>
             <DialogDescription>
-              Anyone with the link can view and download “{file.name}”.
+              {hasPassword
+                ? `Anyone with the link and the password can view and download “${file.name}”.`
+                : `Anyone with the link can view and download “${file.name}”.`}
             </DialogDescription>
           </DialogHeader>
 
@@ -291,6 +350,80 @@ export function ShareDialog({ file, open, onOpenChange }: ShareDialogProps) {
                 >
                   Revoke link
                 </Button>
+              </div>
+
+              <Separator />
+              <div className="flex flex-col gap-2">
+                <p className="flex items-center gap-2 text-sm font-medium">
+                  <LockIcon className="size-4 text-muted-foreground" />
+                  Password
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {hasPassword
+                    ? "Anyone with the link must enter this password. Changing or removing it signs out unlocked visitors."
+                    : "Optional. Require a password before anyone can open this link."}
+                </p>
+                <form
+                  className="flex flex-col gap-2"
+                  onSubmit={passwordForm.handleSubmit(({ password }) =>
+                    applyPassword(password),
+                  )}
+                >
+                  <FieldGroup>
+                    <Controller
+                      name="password"
+                      control={passwordForm.control}
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel
+                            htmlFor="share-password"
+                            className="sr-only"
+                          >
+                            Link password
+                          </FieldLabel>
+                          <Input
+                            {...field}
+                            id="share-password"
+                            type="password"
+                            placeholder={
+                              hasPassword ? "New password" : "Password"
+                            }
+                            autoComplete="new-password"
+                            aria-invalid={fieldState.invalid}
+                          />
+                          {fieldState.invalid && (
+                            <FieldError errors={[fieldState.error]} />
+                          )}
+                        </Field>
+                      )}
+                    />
+                  </FieldGroup>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={
+                        isPasswordSaving || !passwordForm.formState.isValid
+                      }
+                    >
+                      {isPasswordSaving ? (
+                        <LoaderCircleIcon className="animate-spin" />
+                      ) : null}
+                      {hasPassword ? "Change password" : "Set password"}
+                    </Button>
+                    {hasPassword ? (
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        disabled={isPasswordSaving}
+                        onClick={() => void applyPassword(null)}
+                      >
+                        Remove Password
+                      </Button>
+                    ) : null}
+                  </div>
+                </form>
               </div>
             </div>
           ) : (

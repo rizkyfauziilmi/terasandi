@@ -1,5 +1,6 @@
 "use client";
 
+import { zodResolver } from "@hookform/resolvers/zod";
 import {
   CircleCheckIcon,
   KeyRoundIcon,
@@ -9,7 +10,8 @@ import {
   UserMinusIcon,
   UserPlusIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Controller, useForm } from "react-hook-form";
 import useSWR from "swr";
 
 import { authClient } from "@/lib/auth/client";
@@ -43,7 +45,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
@@ -61,7 +68,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { createUserSchema, resetPasswordSchema } from "./settings-schema";
+import {
+  createUserSchema,
+  resetPasswordSchema,
+  type CreateUserValues,
+  type ResetPasswordValues,
+} from "./settings-schema";
 import type { ConfirmAction, ManagedUser, UserRole } from "./settings-types";
 
 const TOAST_ID = "settings-users";
@@ -312,7 +324,7 @@ type CreateUserSheetProps = {
   open: boolean;
   pending: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+  onSubmit: (values: CreateUserValues) => void;
 };
 
 function CreateUserSheet({
@@ -321,6 +333,17 @@ function CreateUserSheet({
   onOpenChange,
   onSubmit,
 }: CreateUserSheetProps) {
+  const form = useForm<CreateUserValues>({
+    resolver: zodResolver(createUserSchema),
+    defaultValues: { username: "", email: "", password: "" },
+  });
+
+  useEffect(() => {
+    if (!open) {
+      form.reset();
+    }
+  }, [open, form]);
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right">
@@ -332,43 +355,66 @@ function CreateUserSheet({
           </SheetDescription>
         </SheetHeader>
         <form
-          onSubmit={onSubmit}
+          onSubmit={form.handleSubmit(onSubmit)}
           className="flex flex-1 flex-col justify-between gap-6 px-4"
         >
           <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="create-username">Username</FieldLabel>
-              <Input
-                id="create-username"
-                name="username"
-                autoComplete="off"
-                minLength={3}
-                maxLength={30}
-                pattern="[a-zA-Z0-9_.]+"
-                required
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="create-email">Email</FieldLabel>
-              <Input
-                id="create-email"
-                name="email"
-                type="email"
-                autoComplete="off"
-                required
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="create-password">Password</FieldLabel>
-              <Input
-                id="create-password"
-                name="password"
-                type="password"
-                autoComplete="new-password"
-                minLength={8}
-                required
-              />
-            </Field>
+            <Controller
+              name="username"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="create-username">Username</FieldLabel>
+                  <Input
+                    {...field}
+                    id="create-username"
+                    autoComplete="off"
+                    aria-invalid={fieldState.invalid}
+                  />
+                  {fieldState.invalid && (
+                    <FieldError errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
+            <Controller
+              name="email"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="create-email">Email</FieldLabel>
+                  <Input
+                    {...field}
+                    id="create-email"
+                    type="email"
+                    autoComplete="off"
+                    aria-invalid={fieldState.invalid}
+                  />
+                  {fieldState.invalid && (
+                    <FieldError errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
+            <Controller
+              name="password"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="create-password">Password</FieldLabel>
+                  <Input
+                    {...field}
+                    id="create-password"
+                    type="password"
+                    autoComplete="new-password"
+                    aria-invalid={fieldState.invalid}
+                  />
+                  {fieldState.invalid && (
+                    <FieldError errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
           </FieldGroup>
           <SheetFooter>
             <Button type="submit" disabled={pending}>
@@ -385,7 +431,7 @@ type ResetPasswordSheetProps = {
   user: ManagedUser | null;
   pending: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+  onSubmit: (values: ResetPasswordValues) => void;
 };
 
 function ResetPasswordSheet({
@@ -394,6 +440,15 @@ function ResetPasswordSheet({
   onOpenChange,
   onSubmit,
 }: ResetPasswordSheetProps) {
+  const form = useForm<ResetPasswordValues>({
+    resolver: zodResolver(resetPasswordSchema),
+    defaultValues: { newPassword: "", confirmPassword: "" },
+  });
+
+  useEffect(() => {
+    form.reset();
+  }, [user, form]);
+
   return (
     <Sheet
       open={user !== null}
@@ -411,34 +466,50 @@ function ResetPasswordSheet({
           </SheetDescription>
         </SheetHeader>
         <form
-          onSubmit={onSubmit}
+          onSubmit={form.handleSubmit(onSubmit)}
           className="flex flex-1 flex-col justify-between gap-6 px-4"
         >
           <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="reset-password">New password</FieldLabel>
-              <Input
-                id="reset-password"
-                name="newPassword"
-                type="password"
-                autoComplete="new-password"
-                minLength={8}
-                required
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="reset-confirm-password">
-                Confirm password
-              </FieldLabel>
-              <Input
-                id="reset-confirm-password"
-                name="confirmPassword"
-                type="password"
-                autoComplete="new-password"
-                minLength={8}
-                required
-              />
-            </Field>
+            <Controller
+              name="newPassword"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="reset-password">New password</FieldLabel>
+                  <Input
+                    {...field}
+                    id="reset-password"
+                    type="password"
+                    autoComplete="new-password"
+                    aria-invalid={fieldState.invalid}
+                  />
+                  {fieldState.invalid && (
+                    <FieldError errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
+            <Controller
+              name="confirmPassword"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="reset-confirm-password">
+                    Confirm password
+                  </FieldLabel>
+                  <Input
+                    {...field}
+                    id="reset-confirm-password"
+                    type="password"
+                    autoComplete="new-password"
+                    aria-invalid={fieldState.invalid}
+                  />
+                  {fieldState.invalid && (
+                    <FieldError errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
           </FieldGroup>
           <SheetFooter>
             <Button type="submit" disabled={pending}>
@@ -548,25 +619,7 @@ export function SettingsView() {
     void mutate();
   }
 
-  async function handleCreate(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const parsed = createUserSchema.safeParse({
-      email: String(form.get("email") ?? ""),
-      username: String(form.get("username") ?? ""),
-      password: String(form.get("password") ?? ""),
-    });
-
-    if (!parsed.success) {
-      notifyError(
-        parsed.error.issues[0]?.message ?? "Invalid user details",
-        TOAST_ID,
-      );
-      return;
-    }
-
-    const { email, username, password } = parsed.data;
-
+  async function handleCreate({ email, username, password }: CreateUserValues) {
     setPending(true);
     const { error } = await authClient.admin.createUser({
       name: username,
@@ -582,32 +635,15 @@ export function SettingsView() {
       return;
     }
 
-    notifySuccess(`${name} can now sign in.`, TOAST_ID);
+    notifySuccess(`${username} can now sign in.`, TOAST_ID);
     setCreateOpen(false);
     refresh();
   }
 
-  async function handleResetPassword(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleResetPassword({ newPassword }: ResetPasswordValues) {
     if (!resetUser) {
       return;
     }
-
-    const form = new FormData(event.currentTarget);
-    const parsed = resetPasswordSchema.safeParse({
-      newPassword: String(form.get("newPassword") ?? ""),
-      confirmPassword: String(form.get("confirmPassword") ?? ""),
-    });
-
-    if (!parsed.success) {
-      notifyError(
-        parsed.error.issues[0]?.message ?? "Invalid password",
-        TOAST_ID,
-      );
-      return;
-    }
-
-    const { newPassword } = parsed.data;
 
     setPending(true);
     const { error } = await authClient.admin.setUserPassword({

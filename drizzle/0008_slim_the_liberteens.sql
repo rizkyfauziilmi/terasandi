@@ -1,0 +1,1 @@
+ALTER TABLE "file" ADD COLUMN "share_password_hash" text;

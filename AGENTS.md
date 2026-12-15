@@ -18,7 +18,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 ## Commands
 
-- Setup: `cp .env.example .env`, set `BETTER_AUTH_SECRET`, then `pnpm db:up && pnpm storage:up && pnpm db:push`, then `pnpm dev`.
+- Setup: `cp .env.example .env`, set `BETTER_AUTH_SECRET`, then `pnpm db:up && pnpm storage:up && pnpm redis:up && pnpm db:push`, then `pnpm dev`.
 - Verify with `pnpm check` (`format:check` -> `lint` -> `build`). There is no test suite and no separate typecheck script; `next build` is the typecheck.
 - `pnpm format` fixes formatting. Prettier also sorts Tailwind classes using `src/app/globals.css`.
 - `.githooks/pre-commit` runs `pnpm check` on every commit (`prepare` sets `core.hooksPath`). Expect a full build per commit.
@@ -43,11 +43,15 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - File bytes never pass through the app: uploads use a presigned POST (size limit signed into the policy), reads use a presigned GET. `S3_ENDPOINT` must be reachable from the browser, not just the server.
 - Objects are keyed `${userId}/${fileId}.${extension}`; the extension decides the stored content type, so keep it. Database cascades do not delete S3 objects; user removal is handled by the prefix delete in the Better Auth after-hook in `src/lib/auth/server.ts`.
 - Public sign-up is disabled. Onboarding creates the first user, who becomes the root admin and cannot be demoted or removed (guards in `src/lib/auth/server.ts`). Reuse `isAdmin` and `getRootUserId` instead of re-checking roles.
+- Share-link password attempts are counted in Redis (`REDIS_URL`, key prefix `share:fail:`). Redis failing does not block the link: the hashed password is still the gate, so the limit fails open.
 
 ## UI
 
 - shadcn/ui is built on Base UI (`@base-ui/react`), not Radix. Primitives live in `src/components/ui`; aliases and the `base-nova` style come from `components.json`.
 - `DESIGN.md` is the design source of truth. Use the CSS variable tokens from `src/app/globals.css`, never raw color values.
+- Every user-editable input belongs to a form driven by `react-hook-form` + `zodResolver`. Validate on the client with zod and again in the Server Action; do not parse `FormData` by hand.
+- Keep each zod schema in a `<name>-schema.ts` file next to its component and export the inferred values type. Build fields with `Field`/`FieldLabel`/`FieldError`, set `data-invalid` on `Field` and `aria-invalid` on the control.
+- Filters, selection checkboxes, file pickers, and one-shot action selects are not forms; leave them uncontrolled.
 
 ## Git & Pull Request Conventions
 
