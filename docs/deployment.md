@@ -52,9 +52,12 @@ In image mode the script downloads `docker-compose.prod.yml` as
 `terasandi-compose.yml` next to `.env.production` and pulls
 `ghcr.io/rizkyfauziilmi/terasandi` plus `-migrator`. Set
 `TERASANDI_TAG=v1.2.3` in `.env.production` to pin a release instead of `latest`,
-then re-run the script. Upgrading is the same command; the pulled image is used
-on the next start. Re-running the script downloads the compose file again, so
-compose changes ship with the install.
+then re-run the script. Upgrading is the same command: it keeps `.env.production`,
+pulls the selected tag, and runs `compose up -d`, which recreates the containers
+whose image changed and runs pending migrations first. Re-running the script
+downloads the compose file again, so compose changes ship with the install.
+Variables added to `.env.production.example` are not merged into an existing
+`.env.production`; add any new required ones by hand.
 
 ## Uninstall
 
