@@ -77,24 +77,32 @@ any new required ones by hand.
 
 ## Uninstall
 
-`uninstall.sh` mirrors the installer: it stops and disables the systemd unit,
-runs `compose down`, and leaves your data alone.
+`uninstall.sh` mirrors the installer: it stops and disables the systemd unit and
+runs `compose down`. Data, env, compose file, and images are kept unless you ask
+for them, either with a flag or by answering the per-item prompts on a terminal.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/uninstall.sh | bash -s -- --dry-run
 curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/uninstall.sh | bash
 ```
 
-| Flag        | Effect                                                                                                                                       |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--purge`   | Also deletes the Postgres and MinIO volumes, `.env.production`, `terasandi-compose.yml`, and the image-mode install directory. Irreversible. |
-| `--yes`     | Skips the confirmation. Required when there is no terminal.                                                                                  |
-| `--dry-run` | Prints the commands instead of running them.                                                                                                 |
+| Flag            | Effect                                                                                              |
+| --------------- | --------------------------------------------------------------------------------------------------- |
+| `--volumes`     | Deletes the Postgres and MinIO volumes. Irreversible.                                               |
+| `--env`         | Deletes `.env.production`.                                                                          |
+| `--compose`     | Deletes the generated `terasandi-compose.yml`.                                                      |
+| `--images`      | Deletes the `ghcr.io/rizkyfauziilmi/terasandi` and `-migrator` images, every tag.                   |
+| `--purge`       | Shorthand for all four above, plus the image-mode install directory when both files are gone.       |
+| `--keep-<item>` | Keeps an item without asking: `--keep-volumes`, `--keep-env`, `--keep-compose`, `--keep-images`.    |
+| `--yes`         | Skips every prompt and keeps whatever was not passed as a flag. Required when there is no terminal. |
+| `--dry-run`     | Prints the commands instead of running them.                                                        |
 
-Without `--purge` a later `install.sh` picks the same volumes back up. The
-pulled `ghcr.io/rizkyfauziilmi/terasandi` images and the lingering setting stay
-behind; remove them by hand if you want the host clean. `uninstall.sh` looks in
-the same fixed install directory as the installer; `TERASANDI_DIR` overrides it.
+Without a flag, a terminal gets a step-by-step wizard: install directory,
+container runtime, one `[y/N]` prompt per item (all defaulting to keep), then a
+summary to confirm. Keeping the volumes lets a later `install.sh` pick the same
+data back up; deleting them means creating the first account again. `uninstall.sh`
+looks in the same fixed install directory as the installer; `TERASANDI_DIR`
+overrides it.
 
 ## Step 1 — Environment
 
