@@ -103,6 +103,10 @@ services:
     init: true
     stop_grace_period: 30s
     env_file: .env.production
+    environment:
+      # Older .env.production files predate this key; inside the app container
+      # localhost is the app itself, so the default must be the service name.
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
     ports:
       - "${APP_BIND:-0.0.0.0}:${APP_PORT:-3000}:3000"
     depends_on:
