@@ -41,7 +41,7 @@ type NavItem = {
 const NAV_ITEMS: NavItem[] = [
   { title: "My drive", icon: FolderIcon, href: "/" },
   { title: "Recent", icon: ClockIcon },
-  { title: "Shared", icon: Share2Icon },
+  { title: "Shared", icon: Share2Icon, href: "/shared" },
   { title: "Starred", icon: StarIcon },
   { title: "Trash", icon: Trash2Icon },
 ];
