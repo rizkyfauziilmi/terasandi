@@ -118,12 +118,17 @@ domains and a reverse proxy.
 
 The script writes `.env.production` with generated secrets, starts app +
 Postgres + MinIO, and installs a systemd unit so the stack comes back after a
-reboot. Open the URL it prints and create the first account; that account
-becomes the root admin.
+reboot. Image installs keep their files in `/opt/terasandi` (root) or
+`~/.local/share/terasandi`; `TERASANDI_DIR` overrides that. Open the URL it
+prints and create the first account; that account becomes the root admin.
+
+Postgres only reads `POSTGRES_PASSWORD` when its volume is first created. If the
+volume exists and `.env.production` is gone, the installer stops: `--adopt`
+keeps the data and resets the role password, `--reset` deletes the data first.
 
 `uninstall.sh` reverses it: it stops and removes the unit and the containers and
-keeps your data, unless you pass `--purge` to delete the volumes and
-`.env.production` too. Add `--dry-run` to see what it would do.
+keeps your data, unless you pass `--purge` to delete the volumes, the install
+directory, and `.env.production` too. Add `--dry-run` to see what it would do.
 
 Full guide — HTTPS, reverse proxy, backups, upgrades, troubleshooting:
 [docs/deployment.md](docs/deployment.md).

@@ -4,16 +4,23 @@
 #   curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/install.sh | bash
 #   curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/install.sh | bash -s -- --mode lan
 #   curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/install.sh | bash -s -- --mode vps
-#   curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/install.sh | bash -s -- --force
 #   curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/install.sh | bash -s -- --pull
+#   curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/install.sh | bash -s -- --adopt
+#   curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/install.sh | bash -s -- --reset
 #
-# Creates .env.production, starts the stack, and installs a systemd unit so the
-# stack comes back after a reboot. Inside the repo it builds the images; on its
-# own (curl | bash) it pulls the published ghcr.io images.
+# Creates .env.production in a fixed install directory, starts the stack, and
+# installs a systemd unit so the stack comes back after a reboot. Inside the
+# repo it builds the images; on its own (curl | bash) it pulls the published
+# ghcr.io images.
+#
+# Existing data is never given new secrets by accident: when the Postgres volume
+# exists but .env.production is gone, the script stops. --adopt keeps the data
+# and resets the Postgres role password to the new .env.production; --reset
+# deletes the containers and volumes first.
 set -euo pipefail
 
-# When run from a file inside the repo, work from there. When piped, stay in the
-# current directory and use the published images.
+# When run from a file inside the repo, work from there. When piped, image mode
+# installs into its own fixed directory; see INSTALL_DIR below.
 SELF_DIR=""
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
   SELF_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -25,12 +32,15 @@ fi
 MODE=""
 FORCE=0
 FORCE_PULL=0
+RESET=0
+ADOPT=0
 INTERACTIVE=0
 ENV_FILE=.env.production
 UNIT_NAME=terasandi
+INSTALL_DIR=""
 
 usage() {
-  sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -40,6 +50,8 @@ while [ $# -gt 0 ]; do
     --mode=*) MODE="${1#*=}"; shift ;;
     --force) FORCE=1; shift ;;
     --pull) FORCE_PULL=1; shift ;;
+    --reset) RESET=1; shift ;;
+    --adopt) ADOPT=1; shift ;;
     -h|--help) usage 0 ;;
     *) echo "unknown argument: $1" >&2; usage 1 ;;
   esac
@@ -47,6 +59,10 @@ done
 
 log() { printf '\n==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+if [ "$RESET" -eq 1 ] && [ "$ADOPT" -eq 1 ]; then
+  die "--reset deletes the data, so it cannot be combined with --adopt"
+fi
 
 # stdin is the script itself when piped (curl | bash), so prompts read the
 # terminal directly. Without one, the installer must be non-interactive.
@@ -97,9 +113,19 @@ else
   die "need Docker with the compose plugin, or podman-compose"
 fi
 
+# Compose names the Postgres volume after the project, so the name is stable.
+VOLUME_NAME=terasandi-prod_postgres-data
+volume_exists() {
+  case "${COMPOSE[0]}" in
+    docker) docker volume inspect "$VOLUME_NAME" >/dev/null 2>&1 ;;
+    *) podman volume inspect "$VOLUME_NAME" >/dev/null 2>&1 ;;
+  esac
+}
+
 # Source mode can build from this checkout; image mode pulls the published images.
 if [ -f Dockerfile ] && [ -f docker-compose.prod.yml ]; then
   SOURCE=1
+  INSTALL_DIR=$(pwd)
   COMPOSE_FILE=docker-compose.prod.yml
   if [ "$FORCE_PULL" -eq 1 ]; then
     ACTION=pull
@@ -119,8 +145,16 @@ else
   SOURCE=0
   ACTION=pull
   COMPOSE_FILE=terasandi-compose.yml
+  # Fixed directory, so a rerun from another cwd finds the same env and volume.
+  if [ "$(id -u)" -eq 0 ]; then
+    INSTALL_DIR=${TERASANDI_DIR:-/opt/terasandi}
+  else
+    INSTALL_DIR=${TERASANDI_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/terasandi}
+  fi
+  mkdir -p "$INSTALL_DIR"
+  cd "$INSTALL_DIR"
+  log "install directory $INSTALL_DIR"
 fi
-IMAGE_REF=ghcr.io/rizkyfauziilmi/terasandi:${TERASANDI_TAG:-latest}
 
 # Rootless podman needs lingering for a user unit to start at boot.
 if [ "$(id -u)" -eq 0 ]; then
@@ -133,29 +167,22 @@ else
   SYSTEMCTL=(systemctl --user)
 fi
 
-# --- compose file ----------------------------------------------------------
-
-if [ "$SOURCE" -eq 0 ]; then
-  # One source of truth: download the compose file the repo ships instead of
-  # keeping a near-copy here that drifts.
-  COMPOSE_URL=https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/docker-compose.prod.yml
-  log "downloading $COMPOSE_FILE"
-  if command -v curl >/dev/null; then
-    FETCH=(curl -fsSL "$COMPOSE_URL" -o "$COMPOSE_FILE.tmp")
-  elif command -v wget >/dev/null; then
-    FETCH=(wget -qO "$COMPOSE_FILE.tmp" "$COMPOSE_URL")
-  else
-    die "need curl or wget to download $COMPOSE_FILE"
-  fi
-  "${FETCH[@]}" || die "could not download $COMPOSE_URL"
-  mv "$COMPOSE_FILE.tmp" "$COMPOSE_FILE"
-fi
-
 # --- environment -----------------------------------------------------------
 
 if [ -f "$ENV_FILE" ] && [ "$FORCE" -ne 1 ]; then
   log "keeping existing $ENV_FILE (use --force to regenerate)"
 else
+  # Fresh secrets against an existing volume lock the user out of their data,
+  # because Postgres keeps the role from the first initialization.
+  if volume_exists; then
+    if [ "$RESET" -eq 1 ]; then
+      log "existing Postgres volume found; --reset will delete it"
+    elif [ "$ADOPT" -eq 1 ]; then
+      log "existing Postgres volume found; --adopt keeps the data and resets the role password"
+    else
+      die "found Postgres volume $VOLUME_NAME; refusing to generate new secrets in $ENV_FILE. Restore the file, or rerun with --adopt (keep data) or --reset (delete data)"
+    fi
+  fi
   if [ "$MODE" = lan ]; then
     HOST_IP=$(ip route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit }}')
     [ -n "${HOST_IP:-}" ] || HOST_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
@@ -241,8 +268,33 @@ if grep -v '^#' "$ENV_FILE" | grep -q 'change-me'; then
 fi
 
 APP_PORT="${APP_PORT:-3000}"
+IMAGE_REF=ghcr.io/rizkyfauziilmi/terasandi:${TERASANDI_TAG:-latest}
 
-# --- start -----------------------------------------------------------------
+# --- compose file ----------------------------------------------------------
+
+if [ "$SOURCE" -eq 0 ]; then
+  # One source of truth: download the compose file the repo ships instead of
+  # keeping a near-copy here that drifts. A pinned TERASANDI_TAG also pins the
+  # compose file to the same release as the images.
+  COMPOSE_REF=main
+  case "${TERASANDI_TAG:-}" in
+    ""|latest) ;;
+    v*) COMPOSE_REF=$TERASANDI_TAG ;;
+    *) echo "warning: TERASANDI_TAG=$TERASANDI_TAG has no leading v; using main for the compose file" >&2 ;;
+  esac
+  COMPOSE_URL="https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/$COMPOSE_REF/docker-compose.prod.yml"
+  log "downloading $COMPOSE_FILE from $COMPOSE_REF"
+  if command -v curl >/dev/null; then
+    FETCH=(curl -fsSL "$COMPOSE_URL" -o "$COMPOSE_FILE.tmp")
+  elif command -v wget >/dev/null; then
+    FETCH=(wget -qO "$COMPOSE_FILE.tmp" "$COMPOSE_URL")
+  else
+    die "need curl or wget to download $COMPOSE_FILE"
+  fi
+  "${FETCH[@]}" || die "could not download $COMPOSE_URL"
+  [ -s "$COMPOSE_FILE.tmp" ] || die "downloaded $COMPOSE_URL is empty"
+  mv "$COMPOSE_FILE.tmp" "$COMPOSE_FILE"
+fi
 
 if [ "$INTERACTIVE" -eq 1 ]; then
   printf '\nAbout to install:\n'
@@ -255,6 +307,36 @@ if [ "$INTERACTIVE" -eq 1 ]; then
     n|N|no|NO) exit 0 ;;
   esac
 fi
+
+if [ "$RESET" -eq 1 ]; then
+  log "deleting existing containers and volumes (--reset)"
+  "${COMPOSE[@]}" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" down -v || true
+fi
+
+if [ "$ADOPT" -eq 1 ]; then
+  log "resetting the Postgres role password to match $ENV_FILE"
+  "${COMPOSE[@]}" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d postgres
+  READY=0
+  for _ in $(seq 1 60); do
+    # Check TCP: the image's temporary init server only listens on the socket,
+    # so a socket check can pass before the real server owns the data directory.
+    if "${COMPOSE[@]}" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
+      pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null 2>&1; then
+      READY=1
+      break
+    fi
+    sleep 1
+  done
+  [ "$READY" -eq 1 ] || die "postgres did not become ready for --adopt"
+  # The image trusts local socket connections, so no password is needed here.
+  "${COMPOSE[@]}" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" exec -T postgres \
+    psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+    -v uname="$POSTGRES_USER" -v pw="${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in $ENV_FILE}" <<'SQL'
+ALTER USER :"uname" WITH PASSWORD :'pw';
+SQL
+fi
+
+# --- start -----------------------------------------------------------------
 
 if [ "$ACTION" = build ]; then
   log "building images"

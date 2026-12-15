@@ -43,21 +43,37 @@ curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/insta
 ```
 
 It opens a menu (LAN or VPS, then build or pull) when run in a terminal. Flags
-skip the menu: `--mode lan`, `--mode vps`, `--pull`, `--force`. It keeps an
-existing `.env.production` unless you pass `--force`. Run as root on a VPS with
-Docker; as your own user it installs a user unit and enables lingering. The
-manual steps below remain the reference for what it changes.
+skip the menu: `--mode lan`, `--mode vps`, `--pull`, `--reset`, `--adopt`. It
+keeps an existing `.env.production` unless you pass `--force`. Run as root on a
+VPS with Docker; as your own user it installs a user unit and enables lingering.
+The manual steps below remain the reference for what it changes.
+
+Image mode (`curl | bash`) keeps its files in a fixed directory:
+`/opt/terasandi` as root, `~/.local/share/terasandi` as a normal user.
+`TERASANDI_DIR` overrides both. Rerunning from any directory therefore finds the
+same `.env.production` and the same volumes.
+
+Postgres reads `POSTGRES_PASSWORD` only when its volume is first created. If the
+volume exists and `.env.production` is missing, the installer stops instead of
+generating secrets that cannot log in:
+
+- `--adopt` keeps the data and resets the Postgres role password to the new
+  `.env.production`.
+- `--reset` deletes the containers and volumes first. Irreversible.
+
+On its own, `--force` regenerates the env file only when no Postgres volume
+exists; otherwise it needs `--adopt` or `--reset`.
 
 In image mode the script downloads `docker-compose.prod.yml` as
 `terasandi-compose.yml` next to `.env.production` and pulls
 `ghcr.io/rizkyfauziilmi/terasandi` plus `-migrator`. Set
-`TERASANDI_TAG=v1.2.3` in `.env.production` to pin a release instead of `latest`,
-then re-run the script. Upgrading is the same command: it keeps `.env.production`,
-pulls the selected tag, and runs `compose up -d`, which recreates the containers
-whose image changed and runs pending migrations first. Re-running the script
-downloads the compose file again, so compose changes ship with the install.
-Variables added to `.env.production.example` are not merged into an existing
-`.env.production`; add any new required ones by hand.
+`TERASANDI_TAG=v1.2.3` in `.env.production` to pin a release instead of `latest`;
+the compose file is then downloaded from the same tag. Re-run the script to
+apply it. Upgrading is the same command: it keeps `.env.production`, pulls the
+selected tag, and runs `compose up -d`, which recreates the containers whose
+image changed and runs pending migrations first. Variables added to
+`.env.production.example` are not merged into an existing `.env.production`; add
+any new required ones by hand.
 
 ## Uninstall
 
@@ -69,15 +85,16 @@ curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/unins
 curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/uninstall.sh | bash
 ```
 
-| Flag        | Effect                                                                                                                   |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `--purge`   | Also deletes the Postgres and MinIO volumes, `.env.production`, and the generated `terasandi-compose.yml`. Irreversible. |
-| `--yes`     | Skips the confirmation. Required when there is no terminal.                                                              |
-| `--dry-run` | Prints the commands instead of running them.                                                                             |
+| Flag        | Effect                                                                                                                                       |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--purge`   | Also deletes the Postgres and MinIO volumes, `.env.production`, `terasandi-compose.yml`, and the image-mode install directory. Irreversible. |
+| `--yes`     | Skips the confirmation. Required when there is no terminal.                                                                                  |
+| `--dry-run` | Prints the commands instead of running them.                                                                                                 |
 
 Without `--purge` a later `install.sh` picks the same volumes back up. The
 pulled `ghcr.io/rizkyfauziilmi/terasandi` images and the lingering setting stay
-behind; remove them by hand if you want the host clean.
+behind; remove them by hand if you want the host clean. `uninstall.sh` looks in
+the same fixed install directory as the installer; `TERASANDI_DIR` overrides it.
 
 ## Step 1 — Environment
 
@@ -132,7 +149,10 @@ Never commit `.env.production`.
 
 `POSTGRES_PASSWORD` is only read when the Postgres volume is first created,
 which means editing `.env.production` afterwards does not change the role. If
-the volume already exists, update the role too — no data is lost:
+the file was regenerated by `install.sh --force` while the volume exists, use
+`install.sh --adopt` instead of deleting data: it keeps the volume and sets the
+role password to the value in `.env.production`. To do it by hand, no data is
+lost:
 
 ```bash
 set -a; . ./.env.production; set +a

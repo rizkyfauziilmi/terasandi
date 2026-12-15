@@ -2,16 +2,17 @@
 # Remove a Terasandi install made by install.sh.
 #
 #   bash uninstall.sh             # stop the stack, keep data and .env.production
-#   bash uninstall.sh --purge     # also delete volumes, .env.production, terasandi-compose.yml
+#   bash uninstall.sh --purge     # also delete volumes, files, and the install directory
 #   bash uninstall.sh --dry-run   # print what would run, change nothing
 #   bash uninstall.sh --yes       # skip the confirmation (required without a terminal)
 #
-# Without --purge the Postgres and MinIO volumes survive, so a later install.sh
-# picks the same data back up.
+# Image installs live in /opt/terasandi (root) or ~/.local/share/terasandi;
+# TERASANDI_DIR overrides both. Without --purge the Postgres and MinIO volumes
+# survive, so a later install.sh picks the same data back up.
 set -euo pipefail
 
-# When run from a file inside the repo, work from there. When piped, stay in the
-# current directory, where install.sh left its generated files.
+# When run from a file inside the repo, work from there. When piped, find the
+# fixed install directory that image mode uses.
 SELF_DIR=""
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
   SELF_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -25,9 +26,10 @@ ASSUME_YES=0
 DRY=0
 ENV_FILE=.env.production
 UNIT_NAME=terasandi
+INSTALL_DIR=""
 
 usage() {
-  sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -59,11 +61,28 @@ if (exec </dev/tty) 2>/dev/null; then HAS_TTY=1; fi
 if [ "$(id -u)" -eq 0 ]; then
   UNIT_DIR=/etc/systemd/system
   SYSTEMCTL=(systemctl)
+  DEFAULT_INSTALL_DIR=/opt/terasandi
 else
   UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
   SYSTEMCTL=(systemctl --user)
+  DEFAULT_INSTALL_DIR=${XDG_DATA_HOME:-$HOME/.local/share}/terasandi
 fi
 UNIT_FILE="$UNIT_DIR/$UNIT_NAME.service"
+
+# Image mode keeps its files in a fixed directory. Old installs left them in the
+# directory the installer ran from, so fall back to the current directory.
+IMAGE_MODE=1
+if [ -n "$SELF_DIR" ] && [ -f "$SELF_DIR/Dockerfile" ]; then
+  IMAGE_MODE=0
+  INSTALL_DIR=$(pwd)
+elif [ -d "${TERASANDI_DIR:-$DEFAULT_INSTALL_DIR}" ] &&
+  { [ -f "${TERASANDI_DIR:-$DEFAULT_INSTALL_DIR}/terasandi-compose.yml" ] ||
+    [ -f "${TERASANDI_DIR:-$DEFAULT_INSTALL_DIR}/.env.production" ]; }; then
+  INSTALL_DIR=${TERASANDI_DIR:-$DEFAULT_INSTALL_DIR}
+  cd "$INSTALL_DIR"
+else
+  INSTALL_DIR=$(pwd)
+fi
 
 COMPOSE=()
 if docker compose version >/dev/null 2>&1; then
@@ -76,13 +95,15 @@ if [ -f terasandi-compose.yml ]; then
   COMPOSE_FILE=terasandi-compose.yml
 elif [ -f docker-compose.prod.yml ]; then
   COMPOSE_FILE=docker-compose.prod.yml
+  IMAGE_MODE=0
 else
   COMPOSE_FILE=""
+  IMAGE_MODE=0
 fi
 
 # --- plan ------------------------------------------------------------------
 
-printf 'This removes the Terasandi install in %s:\n\n' "$(pwd)"
+printf 'This removes the Terasandi install in %s:\n\n' "$INSTALL_DIR"
 printf '  unit:   %s\n' "$UNIT_FILE"
 if [ -n "$COMPOSE_FILE" ]; then
   printf '  stack:  %s\n' "$COMPOSE_FILE"
@@ -151,6 +172,9 @@ if [ "$PURGE" -eq 1 ]; then
   log "deleting $ENV_FILE and generated compose file"
   run rm -f "$ENV_FILE"
   run rm -f terasandi-compose.yml
+  if [ "$IMAGE_MODE" -eq 1 ]; then
+    run rmdir "$INSTALL_DIR" 2>/dev/null || true
+  fi
 fi
 
 printf '\nUninstalled.\n\n'
