@@ -267,6 +267,20 @@ postgres psql -U <POSTGRES_USER> -d <POSTGRES_DB>`.
 
 ### Upgrades
 
+Installed with `install.sh` (published images):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rizkyfauziilmi/terasandi/main/install.sh | bash
+```
+
+Run it from the directory that holds `.env.production`. It keeps the env file,
+downloads the current compose file, pulls `TERASANDI_TAG` (default `latest`), and
+runs `compose up -d`, which recreates the containers whose image changed after
+`migrate` exits. Pin a release with `TERASANDI_TAG=v1.2.3` in `.env.production`
+and rerun the same command; revert by changing the tag back.
+
+Running from a checkout instead:
+
 ```bash
 git pull
 pnpm prod:up
