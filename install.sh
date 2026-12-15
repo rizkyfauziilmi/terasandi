@@ -264,6 +264,11 @@ else
   "${COMPOSE[@]}" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" pull || die "pull failed; the ghcr.io images must be public or you must run docker login ghcr.io"
 fi
 
+# Apply the new images now. The unit below is already active on a rerun, so
+# `systemctl enable --now` would leave the old containers running.
+log "starting the stack"
+"${COMPOSE[@]}" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d --no-build
+
 log "installing systemd unit $UNIT_DIR/$UNIT_NAME.service"
 mkdir -p "$UNIT_DIR"
 cat >"$UNIT_DIR/$UNIT_NAME.service" <<EOF
