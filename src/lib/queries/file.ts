@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 
 import { db } from "@/db";
 import { file } from "@/db/schema";
@@ -13,6 +13,7 @@ export const fileRecordColumns = {
   shareToken: file.shareToken,
   shareExpiresAt: file.shareExpiresAt,
   starredAt: file.starredAt,
+  deletedAt: file.deletedAt,
   createdAt: file.createdAt,
   updatedAt: file.updatedAt,
 };
@@ -31,8 +32,18 @@ export async function listFiles(userId: string): Promise<FileRecord[]> {
   const rows = await db
     .select(fileRecordColumns)
     .from(file)
-    .where(eq(file.userId, userId))
+    .where(and(eq(file.userId, userId), isNull(file.deletedAt)))
     .orderBy(desc(file.createdAt));
+
+  return rows.map(serializeFile);
+}
+
+export async function listTrashedFiles(userId: string): Promise<FileRecord[]> {
+  const rows = await db
+    .select(fileRecordColumns)
+    .from(file)
+    .where(and(eq(file.userId, userId), isNotNull(file.deletedAt)))
+    .orderBy(desc(file.deletedAt));
 
   return rows.map(serializeFile);
 }
@@ -41,7 +52,13 @@ export async function listSharedFiles(userId: string): Promise<FileRecord[]> {
   const rows = await db
     .select(fileRecordColumns)
     .from(file)
-    .where(and(eq(file.userId, userId), isNotNull(file.shareToken)))
+    .where(
+      and(
+        eq(file.userId, userId),
+        isNotNull(file.shareToken),
+        isNull(file.deletedAt),
+      ),
+    )
     .orderBy(desc(file.createdAt));
 
   return rows.map(serializeFile);
@@ -51,7 +68,13 @@ export async function listStarredFiles(userId: string): Promise<FileRecord[]> {
   const rows = await db
     .select(fileRecordColumns)
     .from(file)
-    .where(and(eq(file.userId, userId), isNotNull(file.starredAt)))
+    .where(
+      and(
+        eq(file.userId, userId),
+        isNotNull(file.starredAt),
+        isNull(file.deletedAt),
+      ),
+    )
     .orderBy(desc(file.starredAt));
 
   return rows.map(serializeFile);
@@ -64,7 +87,9 @@ export async function getFileById(
   const [row] = await db
     .select({ ...fileRecordColumns, storageKey: file.storageKey })
     .from(file)
-    .where(and(eq(file.id, id), eq(file.userId, userId)))
+    .where(
+      and(eq(file.id, id), eq(file.userId, userId), isNull(file.deletedAt)),
+    )
     .limit(1);
 
   return row ? serializeWithStorage(row) : null;
@@ -76,7 +101,7 @@ export async function getFileByShareToken(
   const [row] = await db
     .select({ ...fileRecordColumns, storageKey: file.storageKey })
     .from(file)
-    .where(eq(file.shareToken, token))
+    .where(and(eq(file.shareToken, token), isNull(file.deletedAt)))
     .limit(1);
 
   return row ? serializeWithStorage(row) : null;

@@ -8,7 +8,8 @@ S3-compatible storage, and keeps account management in your hands.
 
 ## Features
 
-- **Drive browser** — search, multi-select, rename, delete, and download files.
+- **Drive browser** — search, multi-select, rename, trash, restore, and download
+  files.
 - **Drag-and-drop uploads** — drop files on the page or in the upload dialog,
   with per-file progress and size limits.
 - **Previews** — image, video, audio, PDF, and text files open in the browser.

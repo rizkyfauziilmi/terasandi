@@ -101,6 +101,7 @@ export const file = pgTable(
     shareToken: text("share_token").unique(),
     shareExpiresAt: timestamp("share_expires_at"),
     starredAt: timestamp("starred_at"),
+    deletedAt: timestamp("deleted_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()
@@ -110,6 +111,7 @@ export const file = pgTable(
   (table) => [
     index("file_userId_createdAt_idx").on(table.userId, table.createdAt),
     index("file_userId_starredAt_idx").on(table.userId, table.starredAt),
+    index("file_userId_deletedAt_idx").on(table.userId, table.deletedAt),
   ],
 );
 

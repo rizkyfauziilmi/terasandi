@@ -20,6 +20,7 @@ Tagline: **Your files. Your control.** Use it on brand surfaces only: the sideba
 | Upload        | See progress, retry a failure, know what happens on conflict     | Progress, toast, dialog, alert                                   |
 | File preview  | Open without losing place; download and share from here          | Dialog/sheet, button group, dropdown menu                        |
 | Sharing       | Create a link, set expiry and permission, copy it                | Dialog, select, switch, input group, toast                       |
+| Trash         | Restore a mis-deleted file or erase it for good                  | Table, dropdown, alert dialog, empty state                       |
 | Storage quota | Know how full the drive is before uploading                      | Progress, card, alert                                            |
 | Account       | Sign in, onboarding, sessions, delete account                    | Field, input group, card, alert dialog                           |
 
@@ -29,6 +30,7 @@ Rules for this domain:
 
 - File names are user content: truncate with `truncate`, never wrap; keep the extension visible where possible.
 - Destructive actions (delete, revoke link) need a confirmation dialog that names the item.
+- Deleting from the drive moves the file to Trash. Only Trash deletes for good.
 - Upload feedback must not block browsing. Use the toast, not a modal.
 - Never signal state by color alone: add an icon or text to error, success and quota states.
 

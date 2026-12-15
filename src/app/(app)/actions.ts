@@ -1,7 +1,7 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { fileTypeFromBuffer } from "file-type";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
@@ -48,6 +48,17 @@ async function currentUserId() {
   const session = await auth.api.getSession({ headers: await headers() });
 
   return session?.user.id ?? null;
+}
+
+function revalidateFilePages(id?: string) {
+  revalidatePath("/");
+  revalidatePath("/shared");
+  revalidatePath("/starred");
+  revalidatePath("/trash");
+
+  if (id) {
+    revalidatePath(`/files/${id}/preview`);
+  }
 }
 
 // Minted on click, so an old link cannot be replayed after the owner signs out
@@ -303,25 +314,112 @@ export async function revokeShare(id: string): Promise<{ error?: string }> {
   return {};
 }
 
-export async function deleteFile(id: string): Promise<{ error?: string }> {
+// Soft delete: the row and its bytes stay, but every active view hides it. The
+// share token is revoked so a trashed file cannot be opened by an old link.
+export async function trashFile(id: string): Promise<{ error?: string }> {
   const userId = await currentUserId();
 
   if (!userId) {
     return { error: "Unauthorized" };
   }
 
-  const row = await getFileById(id, userId);
+  const [row] = await db
+    .update(file)
+    .set({ deletedAt: new Date(), shareToken: null, shareExpiresAt: null })
+    .where(
+      and(eq(file.id, id), eq(file.userId, userId), isNull(file.deletedAt)),
+    )
+    .returning({ id: file.id });
 
   if (!row) {
     return { error: "File not found" };
   }
 
+  revalidateFilePages(id);
+
+  return {};
+}
+
+export async function restoreFile(id: string): Promise<{ error?: string }> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  const [row] = await db
+    .update(file)
+    .set({ deletedAt: null })
+    .where(
+      and(eq(file.id, id), eq(file.userId, userId), isNotNull(file.deletedAt)),
+    )
+    .returning({ id: file.id });
+
+  if (!row) {
+    return { error: "File not found" };
+  }
+
+  revalidateFilePages(id);
+
+  return {};
+}
+
+// Only rows already in the trash can be purged, so an id alone cannot skip it.
+export async function deleteFileForever(
+  id: string,
+): Promise<{ error?: string }> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  const [row] = await db
+    .select({ storageKey: file.storageKey })
+    .from(file)
+    .where(
+      and(eq(file.id, id), eq(file.userId, userId), isNotNull(file.deletedAt)),
+    )
+    .limit(1);
+
+  if (!row) {
+    return { error: "File is not in the trash" };
+  }
+
+  // Object delete is idempotent, so a retry after a failed row delete is safe.
   await deleteObject(row.storageKey);
   await db.delete(file).where(and(eq(file.id, id), eq(file.userId, userId)));
 
-  revalidatePath("/");
-  revalidatePath("/shared");
-  revalidatePath("/starred");
+  revalidateFilePages(id);
+
+  return {};
+}
+
+export async function emptyTrash(): Promise<{ error?: string }> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  const rows = await db
+    .select({ storageKey: file.storageKey })
+    .from(file)
+    .where(and(eq(file.userId, userId), isNotNull(file.deletedAt)));
+
+  if (!rows.length) {
+    return {};
+  }
+
+  for (const row of rows) {
+    await deleteObject(row.storageKey);
+  }
+
+  await db
+    .delete(file)
+    .where(and(eq(file.userId, userId), isNotNull(file.deletedAt)));
+
+  revalidateFilePages();
 
   return {};
 }
