@@ -152,4 +152,4 @@ docs/               Deployment guides
 
 ## License
 
-No license file is included yet. Treat the code as private until one is added.
+MIT — see [LICENSE](LICENSE).
