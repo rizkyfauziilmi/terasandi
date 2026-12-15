@@ -50,11 +50,18 @@ export async function hasShareAccess(token: string, hash: string) {
   return received.length === wanted.length && timingSafeEqual(received, wanted);
 }
 
+// Better Auth flags its own cookies from the scheme of BETTER_AUTH_URL. Copy
+// that rule so a LAN install on plain HTTP and a VPS behind TLS both work: a
+// Secure cookie sent over HTTP is dropped, which keeps asking for the password.
+function secureCookies() {
+  return (process.env.BETTER_AUTH_URL ?? "").startsWith("https://");
+}
+
 export async function grantShareAccess(token: string, hash: string) {
   (await cookies()).set(GRANT_COOKIE, grantSignature(token, hash), {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: secureCookies(),
     path: `/s/${token}`,
     maxAge: GRANT_TTL_SECONDS,
   });
