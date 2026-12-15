@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon, CopyIcon, LinkIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, LinkIcon, LockIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -93,6 +93,12 @@ function SharedLinkRow({
           >
             {file.name}
           </Link>
+          {file.sharePassword ? (
+            <LockIcon
+              className="size-3 shrink-0 text-muted-foreground"
+              aria-label="Password protected"
+            />
+          ) : null}
         </div>
       </TableCell>
       <TableCell>

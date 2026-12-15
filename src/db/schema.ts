@@ -100,6 +100,7 @@ export const file = pgTable(
     storageKey: text("storage_key").notNull().unique(),
     shareToken: text("share_token").unique(),
     shareExpiresAt: timestamp("share_expires_at"),
+    sharePasswordHash: text("share_password_hash"),
     starredAt: timestamp("starred_at"),
     deletedAt: timestamp("deleted_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),

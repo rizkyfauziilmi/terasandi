@@ -1,12 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
 
 import { Brand } from "@/components/brand";
 import { FilePreview } from "@/components/file-preview";
 import { getFileByShareToken } from "@/lib/queries/file";
 import { readResponse, SHARE_TOKEN_PATTERN } from "@/lib/files/record";
+import { hasShareAccess } from "@/lib/files/share-access";
 import { createReadUrl } from "@/lib/files/storage";
+
+import { UnlockForm } from "./_components/unlock-form";
 
 export const metadata: Metadata = {
   title: "Shared file · Terasandi",
@@ -34,6 +38,32 @@ async function findSharedFile(token: string) {
   return row;
 }
 
+function SharedHeader({ note }: { note: string }) {
+  return (
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
+      <Link href="/" aria-label="Terasandi home">
+        <Brand />
+      </Link>
+      <p className="ml-auto text-xs text-muted-foreground">{note}</p>
+    </header>
+  );
+}
+
+function SharedFrame({
+  note,
+  children,
+}: {
+  note: string;
+  children: ReactNode;
+}) {
+  return (
+    <main className="flex min-h-svh flex-col">
+      <SharedHeader note={note} />
+      {children}
+    </main>
+  );
+}
+
 async function SharedFile({ token }: { token: string }) {
   const row = await findSharedFile(token);
 
@@ -41,25 +71,38 @@ async function SharedFile({ token }: { token: string }) {
     notFound();
   }
 
+  if (
+    row.sharePasswordHash &&
+    !(await hasShareAccess(token, row.sharePasswordHash))
+  ) {
+    return (
+      <SharedFrame note="Password protected">
+        <div className="flex flex-1 items-center justify-center p-6">
+          <UnlockForm token={token} />
+        </div>
+      </SharedFrame>
+    );
+  }
+
+  const { storageKey, sharePasswordHash, ...record } = row;
   const [contentUrl, downloadUrl] = await Promise.all([
-    createReadUrl(row.storageKey, readResponse(row.mimeType, row.name, true)),
-    createReadUrl(row.storageKey, readResponse(row.mimeType, row.name, false)),
+    createReadUrl(storageKey, readResponse(record.mimeType, record.name, true)),
+    createReadUrl(
+      storageKey,
+      readResponse(record.mimeType, record.name, false),
+    ),
   ]);
 
   return (
-    <main className="flex min-h-svh flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-        <Link href="/" aria-label="Terasandi home">
-          <Brand />
-        </Link>
-        <p className="ml-auto text-xs text-muted-foreground">Shared by link</p>
-      </header>
+    <SharedFrame
+      note={sharePasswordHash ? "Password protected" : "Shared by link"}
+    >
       <FilePreview
-        file={row}
+        file={record}
         contentUrl={contentUrl}
         downloadUrl={downloadUrl}
       />
-    </main>
+    </SharedFrame>
   );
 }
 

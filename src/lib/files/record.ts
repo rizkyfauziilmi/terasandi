@@ -20,6 +20,7 @@ export type FileRecord = {
   size: number;
   shareToken: string | null;
   shareExpiresAt: string | null;
+  sharePassword: boolean;
   starredAt: string | null;
   deletedAt: string | null;
   createdAt: string;
@@ -35,6 +36,9 @@ export const SHARE_EXPIRY_OPTIONS = [
   { days: 7, label: "7 days" },
   { days: 30, label: "30 days" },
 ] as const;
+
+export const SHARE_PASSWORD_MIN = 8;
+export const SHARE_PASSWORD_MAX = 128;
 export const FILE_DATE_FORMAT = new Intl.DateTimeFormat("en", {
   day: "numeric",
   month: "short",
@@ -236,6 +240,7 @@ export function serializeFile(row: {
   size: number;
   shareToken: string | null;
   shareExpiresAt: Date | null;
+  sharePassword: boolean;
   starredAt: Date | null;
   deletedAt: Date | null;
   createdAt: Date;
@@ -248,6 +253,7 @@ export function serializeFile(row: {
     size: row.size,
     shareToken: row.shareToken,
     shareExpiresAt: row.shareExpiresAt?.toISOString() ?? null,
+    sharePassword: row.sharePassword,
     starredAt: row.starredAt?.toISOString() ?? null,
     deletedAt: row.deletedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),

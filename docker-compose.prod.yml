@@ -66,6 +66,19 @@ services:
       retries: 10
     logging: *logging
 
+  # Share-password rate-limit counters. No port: only the app needs it.
+  redis:
+    image: docker.io/library/redis:8-alpine
+    restart: unless-stopped
+    # Counters are disposable: never fsync them to disk.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
   # Applies pending migrations before the app starts, then exits.
   migrate:
     image: ghcr.io/rizkyfauziilmi/terasandi-migrator:${TERASANDI_TAG:-latest}
@@ -96,6 +109,8 @@ services:
       postgres:
         condition: service_healthy
       minio:
+        condition: service_healthy
+      redis:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully

@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { file } from "@/db/schema";
@@ -12,6 +12,10 @@ export const fileRecordColumns = {
   size: file.size,
   shareToken: file.shareToken,
   shareExpiresAt: file.shareExpiresAt,
+  // Only the boolean leaves the database, so the hash never reaches a client.
+  sharePassword: sql<boolean>`${file.sharePasswordHash} is not null`.mapWith(
+    Boolean,
+  ),
   starredAt: file.starredAt,
   deletedAt: file.deletedAt,
   createdAt: file.createdAt,
@@ -19,6 +23,10 @@ export const fileRecordColumns = {
 };
 
 export type FileWithStorage = FileRecord & { storageKey: string };
+
+export type SharedFileWithStorage = FileWithStorage & {
+  sharePasswordHash: string | null;
+};
 
 type FileRow = Parameters<typeof serializeFile>[0];
 
@@ -97,12 +105,18 @@ export async function getFileById(
 
 export async function getFileByShareToken(
   token: string,
-): Promise<FileWithStorage | null> {
+): Promise<SharedFileWithStorage | null> {
   const [row] = await db
-    .select({ ...fileRecordColumns, storageKey: file.storageKey })
+    .select({
+      ...fileRecordColumns,
+      storageKey: file.storageKey,
+      sharePasswordHash: file.sharePasswordHash,
+    })
     .from(file)
     .where(and(eq(file.shareToken, token), isNull(file.deletedAt)))
     .limit(1);
 
-  return row ? serializeWithStorage(row) : null;
+  return row
+    ? { ...serializeWithStorage(row), sharePasswordHash: row.sharePasswordHash }
+    : null;
 }
