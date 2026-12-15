@@ -8,6 +8,7 @@ import {
   FileVideoIcon,
   type LucideIcon,
 } from "lucide-react";
+import { formatDistanceToNow } from "date-fns";
 
 export type FileKind =
   "archive" | "audio" | "image" | "pdf" | "sheet" | "text" | "video";
@@ -37,6 +38,19 @@ export const FILE_DATE_FORMAT = new Intl.DateTimeFormat("en", {
   month: "short",
   year: "numeric",
 });
+
+export function shareExpiryLabel(expiresAt: string | null) {
+  if (!expiresAt) {
+    return "Never";
+  }
+
+  const date = new Date(expiresAt);
+  const distance = formatDistanceToNow(date, { addSuffix: true });
+
+  return date.getTime() <= Date.now()
+    ? `Expired ${distance}`
+    : `Expires ${distance}`;
+}
 
 export const FILE_ICONS: Record<FileKind, LucideIcon> = {
   archive: ArchiveIcon,

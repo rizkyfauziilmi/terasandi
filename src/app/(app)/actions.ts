@@ -218,6 +218,7 @@ export async function renameFile(
   }
 
   revalidatePath("/");
+  revalidatePath("/shared");
 
   return { file: serializeFile(row) };
 }
@@ -264,6 +265,7 @@ export async function setShareLink(
     .where(owner);
 
   revalidatePath("/");
+  revalidatePath("/shared");
   revalidatePath(`/files/${id}/preview`);
 
   return { token, expiresAt: expiresAt?.toISOString() ?? null };
@@ -287,6 +289,7 @@ export async function revokeShare(id: string): Promise<{ error?: string }> {
   }
 
   revalidatePath("/");
+  revalidatePath("/shared");
   revalidatePath(`/files/${id}/preview`);
 
   return {};
@@ -313,6 +316,7 @@ export async function deleteFile(id: string): Promise<{ error?: string }> {
   await db.delete(file).where(and(eq(file.id, id), eq(file.userId, userId)));
 
   revalidatePath("/");
+  revalidatePath("/shared");
 
   return {};
 }

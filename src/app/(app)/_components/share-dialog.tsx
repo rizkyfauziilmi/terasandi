@@ -44,20 +44,12 @@ import {
 import { revokeShare, setShareLink } from "@/app/(app)/actions";
 import { copyText } from "@/lib/clipboard";
 import {
-  FILE_DATE_FORMAT,
   FILE_TOAST_ID,
   SHARE_EXPIRY_OPTIONS,
+  shareExpiryLabel,
   type FileRecord,
 } from "@/lib/files";
 import { notifyError, notifySuccess } from "@/lib/notify";
-
-function expiryLabel(expiresAt: string | null) {
-  if (!expiresAt) {
-    return "Never";
-  }
-
-  return `Expires ${FILE_DATE_FORMAT.format(new Date(expiresAt))}`;
-}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -89,7 +81,7 @@ function expiryValueLabel(value: string, expiresAt: string | null) {
   }
 
   if (value === "custom") {
-    return expiryLabel(expiresAt);
+    return shareExpiryLabel(expiresAt);
   }
 
   return (
@@ -284,7 +276,7 @@ export function ShareDialog({ file, open, onOpenChange }: ShareDialogProps) {
                       ) : null}
                       {expiryValue === "custom" ? (
                         <SelectItem value="custom" disabled>
-                          {expiryLabel(expiresAt)}
+                          {shareExpiryLabel(expiresAt)}
                         </SelectItem>
                       ) : null}
                     </SelectGroup>
