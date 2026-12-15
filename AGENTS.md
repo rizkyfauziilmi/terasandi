@@ -16,6 +16,39 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 <!-- END:nextjs-agent-upgrade -->
 
+## Commands
+
+- Setup: `cp .env.example .env`, set `BETTER_AUTH_SECRET`, then `pnpm db:up && pnpm storage:up && pnpm db:push`, then `pnpm dev`.
+- Verify with `pnpm check` (`format:check` -> `lint` -> `build`). There is no test suite and no separate typecheck script; `next build` is the typecheck.
+- `pnpm format` fixes formatting. Prettier also sorts Tailwind classes using `src/app/globals.css`.
+- `.githooks/pre-commit` runs `pnpm check` on every commit (`prepare` sets `core.hooksPath`). Expect a full build per commit.
+
+## Architecture
+
+- Single Next.js 16 App Router app, pnpm, no monorepo. `@/*` maps to `src/*`.
+- `src/proxy.ts` is Next 16's renamed middleware; its `config.matcher` is the list of guarded routes. Do not add `middleware.ts`.
+- Route groups: `(app)` authenticated drive/settings/shared/starred, `(auth)` login and onboarding, `s/[token]` public share page, `api/auth/[...all]` Better Auth handler.
+- Mutations are Server Actions (`src/app/(app)/actions.ts`, `src/app/(auth)/onboarding/actions.ts`); queries live in `src/lib/queries/*`.
+- Next 16 is configured with `output: "standalone"`, `cacheComponents`, and `partialPrefetching`. Request APIs are async: `await headers()`.
+
+## Data and migrations
+
+- Schema: `src/db/schema.ts`. Config: `drizzle.config.ts`. Generated SQL and snapshots are committed in `drizzle/`.
+- Schema change: `pnpm db:generate`, review the SQL, then `pnpm db:migrate`. Commit the generated files with the schema change.
+- `pnpm db:push` is for throwaway local databases only; it records no history.
+- The app image never migrates. Production migrations run from the separate `-migrator` image via `pnpm prod:migrate`.
+
+## Storage and auth invariants
+
+- File bytes never pass through the app: uploads use a presigned POST (size limit signed into the policy), reads use a presigned GET. `S3_ENDPOINT` must be reachable from the browser, not just the server.
+- Objects are keyed `${userId}/${fileId}.${extension}`; the extension decides the stored content type, so keep it. Database cascades do not delete S3 objects; user removal is handled by the prefix delete in the Better Auth after-hook in `src/lib/auth/server.ts`.
+- Public sign-up is disabled. Onboarding creates the first user, who becomes the root admin and cannot be demoted or removed (guards in `src/lib/auth/server.ts`). Reuse `isAdmin` and `getRootUserId` instead of re-checking roles.
+
+## UI
+
+- shadcn/ui is built on Base UI (`@base-ui/react`), not Radix. Primitives live in `src/components/ui`; aliases and the `base-nova` style come from `components.json`.
+- `DESIGN.md` is the design source of truth. Use the CSS variable tokens from `src/app/globals.css`, never raw color values.
+
 ## Git & Pull Request Conventions
 
 - Do not commit, push, open a PR, merge, or tag unless the user asks for it. Make the change and report what is uncommitted.
