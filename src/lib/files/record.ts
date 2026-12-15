@@ -20,6 +20,7 @@ export type FileRecord = {
   size: number;
   shareToken: string | null;
   shareExpiresAt: string | null;
+  starredAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -234,6 +235,7 @@ export function serializeFile(row: {
   size: number;
   shareToken: string | null;
   shareExpiresAt: Date | null;
+  starredAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }): FileRecord {
@@ -244,6 +246,7 @@ export function serializeFile(row: {
     size: row.size,
     shareToken: row.shareToken,
     shareExpiresAt: row.shareExpiresAt?.toISOString() ?? null,
+    starredAt: row.starredAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

@@ -26,7 +26,7 @@ import {
   SidebarRail,
 } from "@/components/ui/sidebar";
 import { Progress } from "@/components/ui/progress";
-import { notifyInfo } from "@/lib/notify";
+import { notifyInfo } from "@/lib/ui/notify";
 
 const STORAGE_TOTAL_GB = 10;
 const STORAGE_USED_GB = 2.4;
@@ -42,7 +42,7 @@ const NAV_ITEMS: NavItem[] = [
   { title: "My drive", icon: FolderIcon, href: "/" },
   { title: "Recent", icon: ClockIcon },
   { title: "Shared", icon: Share2Icon, href: "/shared" },
-  { title: "Starred", icon: StarIcon },
+  { title: "Starred", icon: StarIcon, href: "/starred" },
   { title: "Trash", icon: Trash2Icon },
 ];
 

@@ -29,9 +29,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { copyText } from "@/lib/clipboard";
-import { FILE_TOAST_ID, shareExpiryLabel, type FileRecord } from "@/lib/files";
-import { notifyError, notifySuccess } from "@/lib/notify";
+import { copyText } from "@/lib/ui/clipboard";
+import {
+  FILE_TOAST_ID,
+  shareExpiryLabel,
+  type FileRecord,
+} from "@/lib/files/record";
+import { notifyError, notifySuccess } from "@/lib/ui/notify";
 
 function SharedLinkRow({
   file,

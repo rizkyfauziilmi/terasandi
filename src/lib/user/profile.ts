@@ -1,6 +1,6 @@
-import type { authClient } from "@/lib/auth-client";
-import { getInitials } from "@/lib/initials";
-import { isAdmin } from "@/lib/is-admin";
+import type { authClient } from "@/lib/auth/client";
+import { getInitials } from "@/lib/user/initials";
+import { isAdmin } from "@/lib/auth/is-admin";
 
 export type SessionUser = typeof authClient.$Infer.Session.user;
 

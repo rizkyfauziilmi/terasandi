@@ -43,6 +43,13 @@
       "when": 1797294767280,
       "tag": "0005_thin_aqueduct",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797319830323,
+      "tag": "0006_marvelous_multiple_man",
+      "breakpoints": true
     }
   ]
 }

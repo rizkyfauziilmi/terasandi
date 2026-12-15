@@ -42,14 +42,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { revokeShare, setShareLink } from "@/app/(app)/actions";
-import { copyText } from "@/lib/clipboard";
+import { copyText } from "@/lib/ui/clipboard";
 import {
   FILE_TOAST_ID,
   SHARE_EXPIRY_OPTIONS,
   shareExpiryLabel,
   type FileRecord,
-} from "@/lib/files";
-import { notifyError, notifySuccess } from "@/lib/notify";
+} from "@/lib/files/record";
+import { notifyError, notifySuccess } from "@/lib/ui/notify";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 import { LogOutIcon, SettingsIcon, SunMoonIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 
-import { authClient } from "@/lib/auth-client";
-import { notifyError } from "@/lib/notify";
-import { parseUser } from "@/lib/user";
+import { authClient } from "@/lib/auth/client";
+import { notifyError } from "@/lib/ui/notify";
+import { parseUser } from "@/lib/user/profile";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
