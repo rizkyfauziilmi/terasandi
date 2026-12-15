@@ -77,9 +77,9 @@ import {
 } from "@/components/ui/table";
 import {
   createDownloadUrl,
-  deleteFile,
   renameFile,
   setStarred,
+  trashFile,
 } from "@/app/(app)/actions";
 import {
   FILE_DATE_FORMAT,
@@ -148,7 +148,7 @@ function FilesToolbar({
         {selectedCount > 0 ? (
           <Button variant="destructive" size="sm" onClick={onDeleteSelected}>
             <Trash2Icon />
-            Delete files
+            Move to trash
           </Button>
         ) : null}
         <p className="text-sm text-muted-foreground" aria-live="polite">
@@ -277,7 +277,7 @@ function FileRow({
               onClick={() => onDelete(file)}
             >
               <Trash2Icon />
-              Delete
+              Move to trash
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -415,11 +415,12 @@ function DeleteFilesDialog({
   onConfirm,
 }: DeleteFilesDialogProps) {
   const count = targets?.length ?? 0;
-  const title = count === 1 ? "Delete file?" : `Delete ${count} files?`;
+  const title =
+    count === 1 ? "Move file to trash?" : `Move ${count} files to trash?`;
   const description =
     count === 1
-      ? `“${targets?.[0].name}” will be permanently deleted. This cannot be undone.`
-      : `The ${count} selected files will be permanently deleted. This cannot be undone.`;
+      ? `“${targets?.[0].name}” will be moved to the trash. You can restore it later.`
+      : `The ${count} selected files will be moved to the trash. You can restore them later.`;
 
   return (
     <AlertDialog open={targets !== null} onOpenChange={onOpenChange}>
@@ -436,10 +437,10 @@ function DeleteFilesDialog({
             onClick={onConfirm}
           >
             {isDeleting
-              ? "Deleting…"
+              ? "Moving…"
               : count === 1
-                ? "Delete"
-                : `Delete ${count} files`}
+                ? "Move to trash"
+                : `Move ${count} files to trash`}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -611,34 +612,34 @@ export function DriveBrowser({
 
     const results = await Promise.all(
       deleteTargets.map((target) =>
-        deleteFile(target.id).catch(() => ({
-          error: "Could not delete file.",
+        trashFile(target.id).catch(() => ({
+          error: "Could not move file to trash.",
         })),
       ),
     );
-    const deleted = deleteTargets.filter((_, index) => !results[index].error);
-    const failed = deleteTargets.length - deleted.length;
+    const trashed = deleteTargets.filter((_, index) => !results[index].error);
+    const failed = deleteTargets.length - trashed.length;
 
     setIsDeleting(false);
     setDeleteTargets(null);
     setSelected((current) =>
-      current.filter((id) => !deleted.some((entry) => entry.id === id)),
+      current.filter((id) => !trashed.some((entry) => entry.id === id)),
     );
 
     if (failed > 0) {
       notifyError(
-        deleted.length === 0
-          ? "No files were deleted."
-          : `${deleted.length} of ${deleteTargets.length} files deleted.`,
+        trashed.length === 0
+          ? "No files were moved to trash."
+          : `${trashed.length} of ${deleteTargets.length} files moved to trash.`,
         FILE_TOAST_ID,
       );
       return;
     }
 
     notifySuccess(
-      deleted.length === 1
-        ? "1 file deleted."
-        : `${deleted.length} files deleted.`,
+      trashed.length === 1
+        ? "1 file moved to trash."
+        : `${trashed.length} files moved to trash.`,
       FILE_TOAST_ID,
     );
   }

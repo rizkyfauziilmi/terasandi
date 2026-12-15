@@ -43,7 +43,7 @@ const NAV_ITEMS: NavItem[] = [
   { title: "Recent", icon: ClockIcon },
   { title: "Shared", icon: Share2Icon, href: "/shared" },
   { title: "Starred", icon: StarIcon, href: "/starred" },
-  { title: "Trash", icon: Trash2Icon },
+  { title: "Trash", icon: Trash2Icon, href: "/trash" },
 ];
 
 function SidebarNavMenu({ pathname }: { pathname: string }) {
