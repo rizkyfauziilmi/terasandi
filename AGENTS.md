@@ -74,7 +74,8 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 ### Releases & Image Tags
 
-- Every user-facing change bumps `version` in `package.json` in the same PR before merge. `feat` bumps the minor, `fix` and smaller changes bump the patch, and breaking changes bump the major.
+- Every application code change bumps `version` in `package.json` in the same PR before merge. `feat` bumps the minor, `fix` and smaller changes bump the patch, and breaking changes bump the major.
+- Bump `version` only when application code changes; docs, scripts, deploy files, and CI changes do not.
 - Bump `version` in `package.json` in its own `chore(release): bump version to <version>` commit before tagging. `feat` bumps the minor, `fix` and smaller changes bump the patch, and breaking changes bump the major. The tag must match that version.
 - `publish` in `ci.yml` runs only when a `v*` tag is pushed, and tags both `ghcr.io/rizkyfauziilmi/terasandi` and `-migrator`: `latest`, `v<version>`, and `sha-<short>`.
 - Cut a release by tagging the commit on `main` and pushing the tag: `git tag -a v1.2.3 -m "v1.2.3" && git push origin v1.2.3`.
