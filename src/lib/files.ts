@@ -17,12 +17,21 @@ export type FileRecord = {
   name: string;
   mimeType: string;
   size: number;
+  shareToken: string | null;
+  shareExpiresAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
 
 export const FILE_TOAST_ID = "drive-home";
 
+export const SHARE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{32}$/;
+
+export const SHARE_EXPIRY_OPTIONS = [
+  { days: 1, label: "24 hours" },
+  { days: 7, label: "7 days" },
+  { days: 30, label: "30 days" },
+] as const;
 export const FILE_DATE_FORMAT = new Intl.DateTimeFormat("en", {
   day: "numeric",
   month: "short",
@@ -209,6 +218,8 @@ export function serializeFile(row: {
   name: string;
   mimeType: string;
   size: number;
+  shareToken: string | null;
+  shareExpiresAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }): FileRecord {
@@ -217,6 +228,8 @@ export function serializeFile(row: {
     name: row.name,
     mimeType: row.mimeType,
     size: row.size,
+    shareToken: row.shareToken,
+    shareExpiresAt: row.shareExpiresAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

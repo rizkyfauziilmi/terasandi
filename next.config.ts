@@ -23,6 +23,11 @@ const nextConfig: NextConfig = {
         source: "/:path*",
         headers: [{ key: "X-Accel-Buffering", value: "no" }],
       },
+      {
+        // Share tokens are bearer secrets; keep them out of Referer headers.
+        source: "/s/:path*",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
     ];
   },
 };

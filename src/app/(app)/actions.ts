@@ -1,5 +1,6 @@
 "use server";
 
+import { randomBytes } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { fileTypeFromBuffer } from "file-type";
 import { revalidatePath } from "next/cache";
@@ -16,6 +17,7 @@ import {
   safeMimeType,
   sanitizeFileName,
   serializeFile,
+  SHARE_EXPIRY_OPTIONS,
   type FileRecord,
 } from "@/lib/files";
 import {
@@ -205,6 +207,8 @@ export async function renameFile(
       name: file.name,
       mimeType: file.mimeType,
       size: file.size,
+      shareToken: file.shareToken,
+      shareExpiresAt: file.shareExpiresAt,
       createdAt: file.createdAt,
       updatedAt: file.updatedAt,
     });
@@ -216,6 +220,76 @@ export async function renameFile(
   revalidatePath("/");
 
   return { file: serializeFile(row) };
+}
+
+// Creates the public token on first share and keeps it afterwards, so changing
+// the expiry does not break links already sent out.
+export async function setShareLink(
+  id: string,
+  expiresInDays: number | null,
+): Promise<{ error?: string; token?: string; expiresAt?: string | null }> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  if (
+    expiresInDays !== null &&
+    !SHARE_EXPIRY_OPTIONS.some((option) => option.days === expiresInDays)
+  ) {
+    return { error: "Invalid expiry" };
+  }
+
+  const owner = and(eq(file.id, id), eq(file.userId, userId));
+  const [row] = await db
+    .select({ shareToken: file.shareToken })
+    .from(file)
+    .where(owner)
+    .limit(1);
+
+  if (!row) {
+    return { error: "File not found" };
+  }
+
+  const token = row.shareToken ?? randomBytes(24).toString("base64url");
+  const expiresAt =
+    expiresInDays === null
+      ? null
+      : new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000);
+
+  await db
+    .update(file)
+    .set({ shareToken: token, shareExpiresAt: expiresAt })
+    .where(owner);
+
+  revalidatePath("/");
+  revalidatePath(`/files/${id}/preview`);
+
+  return { token, expiresAt: expiresAt?.toISOString() ?? null };
+}
+
+export async function revokeShare(id: string): Promise<{ error?: string }> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  const [row] = await db
+    .update(file)
+    .set({ shareToken: null, shareExpiresAt: null })
+    .where(and(eq(file.id, id), eq(file.userId, userId)))
+    .returning({ id: file.id });
+
+  if (!row) {
+    return { error: "File not found" };
+  }
+
+  revalidatePath("/");
+  revalidatePath(`/files/${id}/preview`);
+
+  return {};
 }
 
 export async function deleteFile(id: string): Promise<{ error?: string }> {

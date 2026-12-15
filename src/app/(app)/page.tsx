@@ -31,6 +31,8 @@ async function DriveFiles() {
       name: file.name,
       mimeType: file.mimeType,
       size: file.size,
+      shareToken: file.shareToken,
+      shareExpiresAt: file.shareExpiresAt,
       createdAt: file.createdAt,
       updatedAt: file.updatedAt,
     })
