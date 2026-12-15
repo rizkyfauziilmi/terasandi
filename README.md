@@ -127,9 +127,12 @@ Postgres only reads `POSTGRES_PASSWORD` when its volume is first created. If the
 volume exists and `.env.production` is gone, the installer stops: `--adopt`
 keeps the data and resets the role password, `--reset` deletes the data first.
 
-`uninstall.sh` reverses it: it stops and removes the unit and the containers and
-keeps your data, unless you pass `--purge` to delete the volumes, the install
-directory, and `.env.production` too. Add `--dry-run` to see what it would do.
+`uninstall.sh` reverses it: it stops and removes the unit and the containers. The
+volumes, `.env.production`, the generated compose file, and the images are kept
+unless you ask for them: `--volumes`, `--env`, `--compose`, `--images`, or
+`--purge` for all four. On a terminal it runs a step-by-step wizard instead:
+install directory, container runtime, each item, then a summary to confirm. Add
+`--dry-run` to see what it would do.
 
 Full guide — HTTPS, reverse proxy, backups, upgrades, troubleshooting:
 [docs/deployment.md](docs/deployment.md).
