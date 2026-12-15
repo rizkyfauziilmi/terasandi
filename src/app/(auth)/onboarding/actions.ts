@@ -2,7 +2,7 @@
 
 import { db } from "@/db";
 import { user } from "@/db/schema";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/auth/server";
 import {
   onboardingSchema,
   type OnboardingValues,

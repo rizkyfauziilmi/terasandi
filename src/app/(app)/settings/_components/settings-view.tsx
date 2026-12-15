@@ -12,9 +12,9 @@ import {
 import { useState } from "react";
 import useSWR from "swr";
 
-import { authClient } from "@/lib/auth-client";
-import { parseUser } from "@/lib/user";
-import { notifyError, notifySuccess } from "@/lib/notify";
+import { authClient } from "@/lib/auth/client";
+import { parseUser } from "@/lib/user/profile";
+import { notifyError, notifySuccess } from "@/lib/ui/notify";
 import {
   AlertDialog,
   AlertDialogAction,

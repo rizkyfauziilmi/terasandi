@@ -33,8 +33,8 @@ import {
 } from "@/components/ui/empty";
 import { Progress } from "@/components/ui/progress";
 import { completeUpload, createUpload } from "@/app/(app)/actions";
-import { formatBytes } from "@/lib/files";
-import { notifyError, notifySuccess } from "@/lib/notify";
+import { formatBytes } from "@/lib/files/record";
+import { notifyError, notifySuccess } from "@/lib/ui/notify";
 
 import { useFileDrop } from "./use-file-drop";
 import { Input } from "@/components/ui/input";

@@ -8,7 +8,8 @@ import { headers } from "next/headers";
 
 import { db } from "@/db";
 import { file } from "@/db/schema";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/auth/server";
+import { fileRecordColumns, getFileById } from "@/lib/queries/file";
 import {
   FILE_MAX_SIZE_BYTES,
   FILE_MAX_SIZE_MB,
@@ -19,7 +20,7 @@ import {
   serializeFile,
   SHARE_EXPIRY_OPTIONS,
   type FileRecord,
-} from "@/lib/files";
+} from "@/lib/files/record";
 import {
   createReadUrl,
   createUploadUrl,
@@ -27,7 +28,7 @@ import {
   ensureBucket,
   objectSize,
   readObjectHead,
-} from "@/lib/storage";
+} from "@/lib/files/storage";
 
 const FILE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -60,15 +61,7 @@ export async function createDownloadUrl(
     return { error: "Unauthorized" };
   }
 
-  const [row] = await db
-    .select({
-      name: file.name,
-      mimeType: file.mimeType,
-      storageKey: file.storageKey,
-    })
-    .from(file)
-    .where(and(eq(file.id, id), eq(file.userId, userId)))
-    .limit(1);
+  const row = await getFileById(id, userId);
 
   if (!row) {
     return { error: "File not found" };
@@ -202,16 +195,7 @@ export async function renameFile(
     .update(file)
     .set({ name: sanitized })
     .where(and(eq(file.id, id), eq(file.userId, userId)))
-    .returning({
-      id: file.id,
-      name: file.name,
-      mimeType: file.mimeType,
-      size: file.size,
-      shareToken: file.shareToken,
-      shareExpiresAt: file.shareExpiresAt,
-      createdAt: file.createdAt,
-      updatedAt: file.updatedAt,
-    });
+    .returning(fileRecordColumns);
 
   if (!row) {
     return { error: "File not found" };
@@ -219,8 +203,36 @@ export async function renameFile(
 
   revalidatePath("/");
   revalidatePath("/shared");
+  revalidatePath("/starred");
 
   return { file: serializeFile(row) };
+}
+
+export async function setStarred(
+  id: string,
+  starred: boolean,
+): Promise<{ error?: string }> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  const [row] = await db
+    .update(file)
+    .set({ starredAt: starred ? new Date() : null })
+    .where(and(eq(file.id, id), eq(file.userId, userId)))
+    .returning({ id: file.id });
+
+  if (!row) {
+    return { error: "File not found" };
+  }
+
+  revalidatePath("/");
+  revalidatePath("/starred");
+  revalidatePath(`/files/${id}/preview`);
+
+  return {};
 }
 
 // Creates the public token on first share and keeps it afterwards, so changing
@@ -243,11 +255,7 @@ export async function setShareLink(
   }
 
   const owner = and(eq(file.id, id), eq(file.userId, userId));
-  const [row] = await db
-    .select({ shareToken: file.shareToken })
-    .from(file)
-    .where(owner)
-    .limit(1);
+  const row = await getFileById(id, userId);
 
   if (!row) {
     return { error: "File not found" };
@@ -302,11 +310,7 @@ export async function deleteFile(id: string): Promise<{ error?: string }> {
     return { error: "Unauthorized" };
   }
 
-  const [row] = await db
-    .select({ storageKey: file.storageKey })
-    .from(file)
-    .where(and(eq(file.id, id), eq(file.userId, userId)))
-    .limit(1);
+  const row = await getFileById(id, userId);
 
   if (!row) {
     return { error: "File not found" };
@@ -317,6 +321,7 @@ export async function deleteFile(id: string): Promise<{ error?: string }> {
 
   revalidatePath("/");
   revalidatePath("/shared");
+  revalidatePath("/starred");
 
   return {};
 }

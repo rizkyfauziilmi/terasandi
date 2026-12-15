@@ -6,9 +6,9 @@ import { admin } from "better-auth/plugins/admin";
 import { username } from "better-auth/plugins/username";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
-import { isAdmin } from "@/lib/is-admin";
-import { getRootUserId } from "@/lib/root-user";
-import { deleteObjectsByPrefix } from "@/lib/storage";
+import { isAdmin } from "@/lib/auth/is-admin";
+import { getRootUserId } from "@/lib/queries/user";
+import { deleteObjectsByPrefix } from "@/lib/files/storage";
 
 type AdminGuardBody = {
   userId?: string;

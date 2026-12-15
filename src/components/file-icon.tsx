@@ -1,4 +1,4 @@
-import { fileKindFromMime, FILE_ICONS } from "@/lib/files";
+import { fileKindFromMime, FILE_ICONS } from "@/lib/files/record";
 
 export function FileTypeIcon({
   className,

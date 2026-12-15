@@ -8,6 +8,7 @@ import {
   PencilIcon,
   SearchIcon,
   Share2Icon,
+  StarIcon,
   Trash2Icon,
   UploadIcon,
 } from "lucide-react";
@@ -74,14 +75,19 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { createDownloadUrl, deleteFile, renameFile } from "@/app/(app)/actions";
+import {
+  createDownloadUrl,
+  deleteFile,
+  renameFile,
+  setStarred,
+} from "@/app/(app)/actions";
 import {
   FILE_DATE_FORMAT,
   FILE_TOAST_ID,
   formatBytes,
   type FileRecord,
-} from "@/lib/files";
-import { notifyError, notifyInfo, notifySuccess } from "@/lib/notify";
+} from "@/lib/files/record";
+import { notifyError, notifyInfo, notifySuccess } from "@/lib/ui/notify";
 
 import { UploadDialog } from "./upload-dialog";
 import { useFileDrop } from "./use-file-drop";
@@ -161,6 +167,7 @@ type FileRowProps = {
   onToggle: (id: string, checked: boolean) => void;
   onRename: (file: FileRecord) => void;
   onShare: (file: FileRecord) => void;
+  onStar: (file: FileRecord, starred: boolean) => void;
   onDelete: (file: FileRecord) => void;
 };
 
@@ -170,6 +177,7 @@ function FileRow({
   onToggle,
   onRename,
   onShare,
+  onStar,
   onDelete,
 }: FileRowProps) {
   return (
@@ -194,6 +202,13 @@ function FileRow({
           >
             {file.name}
           </Link>
+          {file.starredAt ? (
+            <StarIcon
+              role="img"
+              aria-label="Starred"
+              className="size-3.5 shrink-0 fill-current text-muted-foreground"
+            />
+          ) : null}
         </div>
       </TableCell>
       <TableCell className="hidden text-muted-foreground sm:table-cell">
@@ -250,6 +265,12 @@ function FileRow({
               <Share2Icon />
               Share
             </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onStar(file, !file.starredAt)}>
+              <StarIcon
+                className={file.starredAt ? "fill-current" : undefined}
+              />
+              {file.starredAt ? "Remove from starred" : "Add to starred"}
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"
@@ -272,6 +293,7 @@ type FileTableProps = {
   onToggle: (id: string, checked: boolean) => void;
   onRename: (file: FileRecord) => void;
   onShare: (file: FileRecord) => void;
+  onStar: (file: FileRecord, starred: boolean) => void;
   onDelete: (file: FileRecord) => void;
 };
 
@@ -282,6 +304,7 @@ function FileTable({
   onToggle,
   onRename,
   onShare,
+  onStar,
   onDelete,
 }: FileTableProps) {
   const allSelected = files.length > 0 && selected.length === files.length;
@@ -317,6 +340,7 @@ function FileTable({
             onToggle={onToggle}
             onRename={onRename}
             onShare={onShare}
+            onStar={onStar}
             onDelete={onDelete}
           />
         ))}
@@ -564,6 +588,22 @@ export function DriveBrowser({
     }
   }
 
+  async function toggleStar(file: FileRecord, starred: boolean) {
+    const result = await setStarred(file.id, starred).catch(() => ({
+      error: "Could not update starred.",
+    }));
+
+    if (result.error) {
+      notifyError(result.error, FILE_TOAST_ID);
+      return;
+    }
+
+    notifySuccess(
+      starred ? "Added to starred." : "Removed from starred.",
+      FILE_TOAST_ID,
+    );
+  }
+
   async function confirmDelete() {
     if (!deleteTargets || isDeleting) return;
 
@@ -646,6 +686,7 @@ export function DriveBrowser({
               onToggle={toggleFile}
               onRename={setRenameTarget}
               onShare={setShareTarget}
+              onStar={toggleStar}
               onDelete={(file) => setDeleteTargets([file])}
             />
           ) : allFiles.length === 0 ? (

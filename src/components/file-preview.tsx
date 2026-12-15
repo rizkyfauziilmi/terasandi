@@ -12,7 +12,7 @@ import { FileTypeIcon } from "@/components/file-icon";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { createDownloadUrl } from "@/app/(app)/actions";
-import { copyText } from "@/lib/clipboard";
+import { copyText } from "@/lib/ui/clipboard";
 import {
   extensionOf,
   FILE_DATE_FORMAT,
@@ -20,8 +20,8 @@ import {
   PREVIEW_TEXT_BYTES,
   previewKindFromMime,
   type FileRecord,
-} from "@/lib/files";
-import { notifyError } from "@/lib/notify";
+} from "@/lib/files/record";
+import { notifyError } from "@/lib/ui/notify";
 
 function DownloadButton({
   file,
