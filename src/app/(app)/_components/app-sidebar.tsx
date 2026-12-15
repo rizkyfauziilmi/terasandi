@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Progress } from "@/components/ui/progress";
 import { notifyInfo } from "@/lib/ui/notify";
+import { version } from "../../../../package.json";
 
 const STORAGE_TOTAL_GB = 10;
 const STORAGE_USED_GB = 2.4;
@@ -97,6 +98,7 @@ function StorageUsage() {
           </p>
         </SidebarGroupContent>
       </SidebarGroup>
+      <p className="px-2 text-xs text-muted-foreground">Terasandi v{version}</p>
     </SidebarFooter>
   );
 }
