@@ -35,6 +35,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 ### Releases & Image Tags
 
+- Bump `version` in `package.json` in its own `chore(release): bump version to <version>` commit before tagging. `feat` bumps the minor, `fix` and smaller changes bump the patch, and breaking changes bump the major. The tag must match that version.
 - `publish` in `ci.yml` tags both `ghcr.io/rizkyfauziilmi/terasandi` and `-migrator`: `latest` plus `sha-<short>` on every push to `main`, and `v<version>` plus `sha-<short>` when a git tag is pushed.
 - Cut a release by tagging the commit on `main` and pushing the tag: `git tag -a v1.2.3 -m "v1.2.3" && git push origin v1.2.3`.
 - Tag names must start with `v`, or `publish` is skipped. A tag push does not move `latest`.

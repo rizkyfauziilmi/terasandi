@@ -6,12 +6,13 @@ import {
   DownloadIcon,
   LoaderCircleIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { FileTypeIcon } from "@/components/file-icon";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { createDownloadUrl } from "@/app/(app)/actions";
+import { copyText } from "@/lib/clipboard";
 import {
   extensionOf,
   FILE_DATE_FORMAT,
@@ -22,7 +23,22 @@ import {
 } from "@/lib/files";
 import { notifyError } from "@/lib/notify";
 
-function DownloadButton({ file }: { file: FileRecord }) {
+function DownloadButton({
+  file,
+  downloadUrl,
+}: {
+  file: FileRecord;
+  downloadUrl?: string;
+}) {
+  if (downloadUrl) {
+    return (
+      <Button nativeButton={false} render={<a href={downloadUrl} />}>
+        <DownloadIcon data-icon="inline-start" />
+        Download
+      </Button>
+    );
+  }
+
   return (
     <Button
       type="button"
@@ -112,24 +128,7 @@ function TextPreview({ file, url }: { file: FileRecord; url: string }) {
     if (!text) return;
 
     try {
-      // The Clipboard API only exists in secure contexts, so plain-HTTP LAN hosts need the fallback.
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        // shortcut: execCommand is deprecated but is the only copy path outside secure contexts, drop it when every target host serves HTTPS.
-        const area = document.createElement("textarea");
-        area.value = text;
-        area.setAttribute("readonly", "");
-        area.style.position = "fixed";
-        area.style.opacity = "0";
-        document.body.appendChild(area);
-        area.select();
-        const copied = document.execCommand("copy");
-        area.remove();
-
-        if (!copied) throw new Error("copy failed");
-      }
-
+      await copyText(text);
       setCopied(true);
     } catch {
       setCopied(false);
@@ -183,9 +182,13 @@ function TextPreview({ file, url }: { file: FileRecord; url: string }) {
 export function FilePreview({
   file,
   contentUrl,
+  downloadUrl,
+  shareAction,
 }: {
   file: FileRecord;
   contentUrl: string;
+  downloadUrl?: string;
+  shareAction?: ReactNode;
 }) {
   const kind = previewKindFromMime(file.mimeType);
   const url = contentUrl;
@@ -286,7 +289,10 @@ export function FilePreview({
             </p>
           </div>
         </div>
-        <DownloadButton file={file} />
+        <div className="flex items-center gap-2">
+          {shareAction}
+          <DownloadButton file={file} downloadUrl={downloadUrl} />
+        </div>
       </header>
 
       <div className="min-h-0 flex-1 overflow-hidden rounded-xl border bg-card">

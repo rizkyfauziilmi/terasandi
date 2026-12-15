@@ -4,13 +4,13 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 
+import { ShareButton } from "@/app/(app)/_components/share-dialog";
+import { FilePreview, FilePreviewSkeleton } from "@/components/file-preview";
 import { db } from "@/db";
 import { file } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { readResponse, serializeFile } from "@/lib/files";
 import { createReadUrl } from "@/lib/storage";
-
-import { FilePreview, FilePreviewSkeleton } from "./_components/file-preview";
 
 export const metadata: Metadata = {
   title: "File preview · Terasandi",
@@ -38,6 +38,8 @@ async function FilePreviewContent({
       name: file.name,
       mimeType: file.mimeType,
       size: file.size,
+      shareToken: file.shareToken,
+      shareExpiresAt: file.shareExpiresAt,
       createdAt: file.createdAt,
       updatedAt: file.updatedAt,
       storageKey: file.storageKey,
@@ -54,12 +56,14 @@ async function FilePreviewContent({
     row.storageKey,
     readResponse(row.mimeType, row.name, true),
   );
+  const record = serializeFile(row);
 
   return (
     <FilePreview
-      key={row.id}
-      file={serializeFile(row)}
+      key={record.id}
+      file={record}
       contentUrl={contentUrl}
+      shareAction={<ShareButton file={record} />}
     />
   );
 }

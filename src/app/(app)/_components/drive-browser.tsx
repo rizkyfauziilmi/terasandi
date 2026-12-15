@@ -85,6 +85,7 @@ import { notifyError, notifyInfo, notifySuccess } from "@/lib/notify";
 
 import { UploadDialog } from "./upload-dialog";
 import { useFileDrop } from "./use-file-drop";
+import { ShareDialog } from "./share-dialog";
 
 function notifyNotConnected(action: string) {
   notifyInfo(`${action} is not connected yet.`, FILE_TOAST_ID);
@@ -159,6 +160,7 @@ type FileRowProps = {
   isSelected: boolean;
   onToggle: (id: string, checked: boolean) => void;
   onRename: (file: FileRecord) => void;
+  onShare: (file: FileRecord) => void;
   onDelete: (file: FileRecord) => void;
 };
 
@@ -167,6 +169,7 @@ function FileRow({
   isSelected,
   onToggle,
   onRename,
+  onShare,
   onDelete,
 }: FileRowProps) {
   return (
@@ -243,7 +246,7 @@ function FileRow({
               <PencilIcon />
               Rename
             </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => notifyNotConnected("Sharing")}>
+            <DropdownMenuItem onClick={() => onShare(file)}>
               <Share2Icon />
               Share
             </DropdownMenuItem>
@@ -268,6 +271,7 @@ type FileTableProps = {
   onToggleAll: (checked: boolean) => void;
   onToggle: (id: string, checked: boolean) => void;
   onRename: (file: FileRecord) => void;
+  onShare: (file: FileRecord) => void;
   onDelete: (file: FileRecord) => void;
 };
 
@@ -277,6 +281,7 @@ function FileTable({
   onToggleAll,
   onToggle,
   onRename,
+  onShare,
   onDelete,
 }: FileTableProps) {
   const allSelected = files.length > 0 && selected.length === files.length;
@@ -311,6 +316,7 @@ function FileTable({
             isSelected={selected.includes(file.id)}
             onToggle={onToggle}
             onRename={onRename}
+            onShare={onShare}
             onDelete={onDelete}
           />
         ))}
@@ -493,6 +499,7 @@ export function DriveBrowser({
   const [uploadOpen, setUploadOpen] = useState(false);
   const [droppedFiles, setDroppedFiles] = useState<File[]>([]);
   const [renameTarget, setRenameTarget] = useState<FileRecord | null>(null);
+  const [shareTarget, setShareTarget] = useState<FileRecord | null>(null);
   const [isRenaming, setIsRenaming] = useState(false);
   const [deleteTargets, setDeleteTargets] = useState<FileRecord[] | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -638,6 +645,7 @@ export function DriveBrowser({
               onToggleAll={toggleAll}
               onToggle={toggleFile}
               onRename={setRenameTarget}
+              onShare={setShareTarget}
               onDelete={(file) => setDeleteTargets([file])}
             />
           ) : allFiles.length === 0 ? (
@@ -674,6 +682,17 @@ export function DriveBrowser({
             if (!open && !isRenaming) setRenameTarget(null);
           }}
           onConfirm={confirmRename}
+        />
+      ) : null}
+
+      {shareTarget ? (
+        <ShareDialog
+          key={shareTarget.id}
+          file={shareTarget}
+          open
+          onOpenChange={(open) => {
+            if (!open) setShareTarget(null);
+          }}
         />
       ) : null}
 

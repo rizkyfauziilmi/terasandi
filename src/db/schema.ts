@@ -98,6 +98,8 @@ export const file = pgTable(
     mimeType: text("mime_type").notNull(),
     size: bigint("size", { mode: "number" }).notNull(),
     storageKey: text("storage_key").notNull().unique(),
+    shareToken: text("share_token").unique(),
+    shareExpiresAt: timestamp("share_expires_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()
