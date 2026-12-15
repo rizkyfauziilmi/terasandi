@@ -18,6 +18,8 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 ## Git & Pull Request Conventions
 
+- Do not commit, push, open a PR, merge, or tag unless the user asks for it. Make the change and report what is uncommitted.
+
 ### Commits
 
 - Use Conventional Commits: `<type>(<scope>): <summary>` (e.g., `fix(auth): handle expired session tokens`).
