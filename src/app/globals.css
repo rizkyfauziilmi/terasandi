@@ -48,7 +48,8 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-:root {
+:root,
+.theme-light {
   --background: oklch(1 0 0);
   --foreground: oklch(0.18 0.02 258);
   --card: oklch(1 0 0);

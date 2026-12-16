@@ -68,6 +68,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { AppearanceCard } from "./appearance-card";
 import {
   createUserSchema,
   resetPasswordSchema,
@@ -739,6 +740,8 @@ export function SettingsView() {
         username={currentUser.displayUsername}
         email={currentUser.email}
       />
+
+      <AppearanceCard />
 
       {isAdmin ? (
         <UserManagementCard
