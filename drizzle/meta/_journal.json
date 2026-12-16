@@ -64,6 +64,13 @@
       "when": 1797325867205,
       "tag": "0008_slim_the_liberteens",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797382451985,
+      "tag": "0009_add_last_viewed_at",
+      "breakpoints": true
     }
   ]
 }

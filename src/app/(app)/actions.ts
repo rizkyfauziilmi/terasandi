@@ -57,6 +57,7 @@ function revalidateFilePages(id?: string) {
   revalidatePath("/");
   revalidatePath("/shared");
   revalidatePath("/starred");
+  revalidatePath("/recent");
   revalidatePath("/trash");
 
   if (id) {
@@ -173,6 +174,7 @@ export async function completeUpload(input: {
         mimeType,
         size,
         storageKey,
+        lastViewedAt: new Date(),
       })
       .onConflictDoNothing();
   } catch {
@@ -183,6 +185,7 @@ export async function completeUpload(input: {
   }
 
   revalidatePath("/");
+  revalidatePath("/recent");
 
   return {};
 }
@@ -218,6 +221,7 @@ export async function renameFile(
   revalidatePath("/");
   revalidatePath("/shared");
   revalidatePath("/starred");
+  revalidatePath("/recent");
 
   return { file: serializeFile(row) };
 }
@@ -247,6 +251,25 @@ export async function setStarred(
   revalidatePath(`/files/${id}/preview`);
 
   return {};
+}
+
+// Marks a file as opened. Recency is not critical, so failures stay silent.
+export async function markFileViewed(id: string): Promise<void> {
+  const userId = await currentUserId();
+
+  if (!userId || !FILE_ID.test(id)) {
+    return;
+  }
+
+  await db
+    .update(file)
+    // Keep updatedAt as-is: $onUpdate would otherwise mark the file as modified.
+    .set({ lastViewedAt: new Date(), updatedAt: file.updatedAt })
+    .where(
+      and(eq(file.id, id), eq(file.userId, userId), isNull(file.deletedAt)),
+    );
+
+  revalidatePath("/recent");
 }
 
 // Creates the public token on first share and keeps it afterwards, so changing

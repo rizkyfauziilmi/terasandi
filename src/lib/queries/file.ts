@@ -17,6 +17,7 @@ export const fileRecordColumns = {
     Boolean,
   ),
   starredAt: file.starredAt,
+  lastViewedAt: file.lastViewedAt,
   deletedAt: file.deletedAt,
   createdAt: file.createdAt,
   updatedAt: file.updatedAt,
@@ -84,6 +85,19 @@ export async function listStarredFiles(userId: string): Promise<FileRecord[]> {
       ),
     )
     .orderBy(desc(file.starredAt));
+
+  return rows.map(serializeFile);
+}
+
+const RECENT_FILE_LIMIT = 50;
+
+export async function listRecentFiles(userId: string): Promise<FileRecord[]> {
+  const rows = await db
+    .select(fileRecordColumns)
+    .from(file)
+    .where(and(eq(file.userId, userId), isNull(file.deletedAt)))
+    .orderBy(desc(sql`coalesce(${file.lastViewedAt}, ${file.createdAt})`))
+    .limit(RECENT_FILE_LIMIT);
 
   return rows.map(serializeFile);
 }
