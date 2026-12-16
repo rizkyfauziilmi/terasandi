@@ -9,6 +9,7 @@ import * as schema from "@/db/schema";
 import { isAdmin } from "@/lib/auth/is-admin";
 import { getRootUserId } from "@/lib/queries/user";
 import { deleteObjectsByPrefix } from "@/lib/files/storage";
+import { getStoredAppSettings } from "@/lib/settings/app-settings";
 
 type AdminGuardBody = {
   userId?: string;
@@ -66,11 +67,33 @@ const trustedOrigins = (process.env.BETTER_AUTH_TRUSTED_ORIGINS ?? "")
 export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "pg", schema }),
   trustedOrigins,
+  user: {
+    additionalFields: {
+      storageQuotaBytes: {
+        type: "number",
+        required: false,
+        input: false,
+      },
+    },
+  },
   emailAndPassword: {
     enabled: true,
     autoSignIn: false,
     // Accounts are created by an admin. The first admin comes from onboarding.
     disableSignUp: true,
+  },
+  databaseHooks: {
+    user: {
+      create: {
+        before: async (newUser) => {
+          const { defaultUserQuotaBytes } = await getStoredAppSettings();
+
+          return {
+            data: { ...newUser, storageQuotaBytes: defaultUserQuotaBytes },
+          };
+        },
+      },
+    },
   },
   hooks: {
     before: createAuthMiddleware(async (ctx) => {

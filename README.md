@@ -15,8 +15,12 @@ S3-compatible storage, and keeps account management in your hands.
 - **Previews** — image, video, audio, PDF, and text files open in the browser.
 - **Private accounts** — email or username sign-in; public sign-up is disabled.
 - **First-run onboarding** — the first account becomes the root admin.
-- **User management** — admins create users, change roles, revoke sessions, and
-  remove access. The root admin cannot be demoted or removed.
+- **User management** — admins create users, change roles, revoke sessions,
+  remove access, and adjust storage quotas from the Dashboard. The root admin
+  cannot be demoted or removed.
+- **Storage settings** — admins set the maximum upload size, total server storage
+  capacity, and default storage quota for new users from Settings, without
+  editing `.env`.
 - **S3-compatible storage** — uploads and downloads go straight from the browser
   to storage through presigned URLs; file bytes never pass through the app.
 - **Light and dark themes.**
@@ -81,7 +85,6 @@ All variables live in `.env`; `.env.example` documents the full set.
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | Storage credentials.                                                  |
 | `S3_BUCKET`                                 | Bucket name; created on first upload.                                 |
 | `S3_REGION`, `S3_FORCE_PATH_STYLE`          | S3 client options (defaults suit MinIO).                              |
-| `FILE_MAX_SIZE_MB`                          | Maximum upload size.                                                  |
 
 ## Scripts
 

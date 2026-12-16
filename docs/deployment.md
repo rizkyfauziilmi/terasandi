@@ -25,6 +25,15 @@ Two rules follow from that diagram:
 - Better Auth issues session cookies for `BETTER_AUTH_URL`. It must be the exact
   public origin users open.
 
+Per-user storage quotas default to 10 GB and admins can change them from the
+Dashboard.
+Settings also has a Storage settings section for the maximum upload size (1 GB by
+default), total server storage capacity (0 means no limit), and the default quota
+for new users. Quotas are
+ceilings, not reserved disk. Set storage capacity to the usable size of the
+MinIO volume, leaving headroom for the OS and database, so uploads are rejected
+with a clear error before the physical disk fills.
+
 ## Prerequisites
 
 - Docker Engine with the Compose plugin (`docker compose version`)
@@ -187,7 +196,7 @@ pnpm prod:logs
 
 `http://<host>:3000` shows onboarding on an empty database. Create the first
 account there; it becomes the root admin. After that, sign-up stays closed and
-admins create the remaining accounts from Settings.
+admins create the remaining accounts from the Dashboard.
 
 Add every origin used to reach the app (`http://192.168.1.10:3000`,
 `http://terasandi.local:3000`, ...) to `BETTER_AUTH_TRUSTED_ORIGINS`, otherwise
@@ -237,7 +246,8 @@ s3.example.com {
 }
 ```
 
-Raise `max_size` above `FILE_MAX_SIZE_MB`.
+Raise `max_size` above the maximum upload size configured in Storage settings
+(1 GB by default).
 
 #### nginx
 

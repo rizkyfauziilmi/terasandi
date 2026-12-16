@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/breadcrumb";
 
 const ROUTE_LABELS: Record<string, string> = {
+  dashboard: "Dashboard",
   settings: "Settings",
 };
 

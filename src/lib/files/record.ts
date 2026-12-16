@@ -74,8 +74,10 @@ export type PreviewKind =
 
 export const PREVIEW_TEXT_BYTES = 256 * 1024;
 
-export const FILE_MAX_SIZE_MB = Number(process.env.FILE_MAX_SIZE_MB) || 50;
-export const FILE_MAX_SIZE_BYTES = FILE_MAX_SIZE_MB * 1024 * 1024;
+export const BYTES_PER_GB = 1024 ** 3;
+export const MAX_STORAGE_QUOTA_GB = 1048576;
+export const MAX_UPLOAD_SIZE_GB = 1024;
+export const MAX_STORAGE_CAPACITY_GB = 1048576;
 
 const UNSAFE_NAME_CHARS = /[/\\\u0000-\u001f\u007f]/g;
 const MIME_TYPE = /^[\w.+-]+\/[\w.+-]+$/;
