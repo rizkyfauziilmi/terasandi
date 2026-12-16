@@ -2,18 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LogOutIcon, SettingsIcon, SunMoonIcon } from "lucide-react";
-import { useTheme } from "next-themes";
+import { LogOutIcon, SettingsIcon } from "lucide-react";
 
 import { authClient } from "@/lib/auth/client";
 import { notifyError } from "@/lib/ui/notify";
 import { parseUser } from "@/lib/user/profile";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { UserAvatar } from "@/components/user-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
@@ -26,6 +24,8 @@ type AccountSummaryProps = {
   name: string;
   displayUsername: string | null;
   email: string;
+  image: string | null;
+  initials: string;
   isAdmin: boolean;
 };
 
@@ -33,25 +33,29 @@ function AccountSummary({
   name,
   displayUsername,
   email,
+  image,
+  initials,
   isAdmin,
 }: AccountSummaryProps) {
   return (
-    <>
-      <span className="flex items-center gap-2 text-sm text-foreground">
-        <span className="truncate">{displayUsername ?? name}</span>
-        {isAdmin ? <Badge variant="default">Admin</Badge> : null}
+    <span className="flex min-w-0 items-center gap-2.5">
+      <UserAvatar name={name} image={image} initials={initials} />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex items-center gap-2 text-sm text-foreground">
+          <span className="truncate">{displayUsername ?? name}</span>
+          {isAdmin ? <Badge variant="default">Admin</Badge> : null}
+        </span>
+        {email ? (
+          <span className="block truncate font-normal">{email}</span>
+        ) : null}
       </span>
-      {email ? (
-        <span className="block truncate font-normal">{email}</span>
-      ) : null}
-    </>
+    </span>
   );
 }
 
 export function UserMenu() {
   const router = useRouter();
   const { data: session } = authClient.useSession();
-  const { resolvedTheme, setTheme } = useTheme();
 
   const {
     name,
@@ -61,7 +65,6 @@ export function UserMenu() {
     initials,
     isAdmin: isAdminUser,
   } = parseUser(session?.user);
-  const isDark = resolvedTheme === "dark";
 
   async function handleLogout() {
     const { error } = await authClient.signOut();
@@ -87,10 +90,7 @@ export function UserMenu() {
           />
         }
       >
-        <Avatar>
-          {image ? <AvatarImage src={image} alt={name} /> : null}
-          <AvatarFallback>{initials}</AvatarFallback>
-        </Avatar>
+        <UserAvatar name={name} image={image} initials={initials} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuGroup>
@@ -99,6 +99,8 @@ export function UserMenu() {
               name={name}
               displayUsername={displayUsername}
               email={email}
+              image={image}
+              initials={initials}
               isAdmin={isAdminUser}
             />
           </DropdownMenuLabel>
@@ -109,13 +111,6 @@ export function UserMenu() {
             <SettingsIcon />
             Settings
           </DropdownMenuItem>
-          <DropdownMenuCheckboxItem
-            checked={isDark}
-            onCheckedChange={(checked) => setTheme(checked ? "dark" : "light")}
-          >
-            <SunMoonIcon />
-            Dark mode
-          </DropdownMenuCheckboxItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onClick={handleLogout}>
