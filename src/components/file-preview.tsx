@@ -11,7 +11,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { FileTypeIcon } from "@/components/file-icon";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { createDownloadUrl } from "@/app/(app)/actions";
+import { createDownloadUrl, markFileViewed } from "@/app/(app)/actions";
 import { copyText } from "@/lib/ui/clipboard";
 import {
   extensionOf,
@@ -193,6 +193,11 @@ export function FilePreview({
   const kind = previewKindFromMime(file.mimeType);
   const url = contentUrl;
   const [mediaFailed, setMediaFailed] = useState(false);
+
+  // Marked on mount from the client so a prefetched page is not counted as opened.
+  useEffect(() => {
+    void markFileViewed(file.id).catch(() => {});
+  }, [file.id]);
 
   function content() {
     if (mediaFailed) {
