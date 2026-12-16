@@ -71,6 +71,27 @@
       "when": 1797382451985,
       "tag": "0009_add_last_viewed_at",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797386358271,
+      "tag": "0010_magical_mach_iv",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797387017168,
+      "tag": "0011_minor_anthem",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797388598472,
+      "tag": "0012_narrow_wonder_man",
+      "breakpoints": true
     }
   ]
 }

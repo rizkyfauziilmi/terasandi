@@ -1,0 +1,1 @@
+ALTER TABLE "app_setting" ADD COLUMN "default_user_quota_bytes" bigint DEFAULT 10737418240 NOT NULL;

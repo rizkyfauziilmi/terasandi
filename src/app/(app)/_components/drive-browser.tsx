@@ -355,7 +355,7 @@ function FileTable({
 
 export function DriveBrowserSkeleton() {
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 md:p-8">
+    <>
       <Skeleton className="h-9 w-48" />
       <Card>
         <CardContent className="flex flex-col gap-2 px-4 pt-1 pb-4">
@@ -364,7 +364,7 @@ export function DriveBrowserSkeleton() {
           <Skeleton className="h-8 w-full" />
         </CardContent>
       </Card>
-    </div>
+    </>
   );
 }
 
@@ -530,10 +530,10 @@ function RenameFileDialog({
 
 export function DriveBrowser({
   files: allFiles,
-  maxFileSizeMb,
+  maxFileSizeBytes,
 }: {
   files: FileRecord[];
-  maxFileSizeMb: number;
+  maxFileSizeBytes: number;
 }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -661,10 +661,7 @@ export function DriveBrowser({
   }
 
   return (
-    <div
-      className="relative mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 md:p-8"
-      {...drop.handlers}
-    >
+    <div className="relative flex flex-1 flex-col gap-6" {...drop.handlers}>
       <DriveHeader onUpload={() => setUploadOpen(true)} />
 
       <Card>
@@ -717,7 +714,7 @@ export function DriveBrowser({
       <UploadDialog
         open={uploadOpen}
         onOpenChange={handleUploadOpenChange}
-        maxFileSizeMb={maxFileSizeMb}
+        maxFileSizeBytes={maxFileSizeBytes}
         initialFiles={droppedFiles}
       />
 

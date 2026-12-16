@@ -1,19 +1,18 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { fileTypeFromBuffer } from "file-type";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 
 import { db } from "@/db";
-import { file } from "@/db/schema";
+import { file, uploadReservation, user } from "@/db/schema";
 import { auth } from "@/lib/auth/server";
 import { fileRecordColumns, getFileById } from "@/lib/queries/file";
 import {
-  FILE_MAX_SIZE_BYTES,
-  FILE_MAX_SIZE_MB,
   extensionOf,
+  formatBytes,
   readResponse,
   safeMimeType,
   sanitizeFileName,
@@ -23,6 +22,7 @@ import {
   SHARE_PASSWORD_MIN,
   type FileRecord,
 } from "@/lib/files/record";
+import { getStoredAppSettings } from "@/lib/settings/app-settings";
 import { hashSharePassword } from "@/lib/files/share-access";
 import {
   createReadUrl,
@@ -31,11 +31,14 @@ import {
   ensureBucket,
   objectSize,
   readObjectHead,
+  UPLOAD_URL_TTL_SECONDS,
 } from "@/lib/files/storage";
 
 const FILE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SNIFF_BYTES = 4100;
+const STORAGE_CAPACITY_LOCK_ID = 786274911;
+const UPLOAD_RESERVATION_TTL_MS = (UPLOAD_URL_TTL_SECONDS + 5 * 60) * 1000;
 
 // Storage infers the object's content type from the key's extension, so keep
 // it: without one every object is stored as application/octet-stream.
@@ -59,6 +62,7 @@ function revalidateFilePages(id?: string) {
   revalidatePath("/starred");
   revalidatePath("/recent");
   revalidatePath("/trash");
+  revalidatePath("/dashboard");
 
   if (id) {
     revalidatePath(`/files/${id}/preview`);
@@ -90,8 +94,37 @@ export async function createDownloadUrl(
   };
 }
 
-// Step 1 of an upload: hand the browser a presigned POST so the bytes go
-// straight to storage. The size limit is part of the signed policy.
+// Releases a reservation after a failed upload so a retry is not blocked by it.
+async function deleteReservation(userId: string, id: string) {
+  await db
+    .delete(uploadReservation)
+    .where(
+      and(eq(uploadReservation.id, id), eq(uploadReservation.userId, userId)),
+    )
+    .catch(() => {});
+}
+
+// Keep the object when a concurrent completeUpload already saved the file row.
+async function cleanupFailedUpload(
+  userId: string,
+  id: string,
+  storageKey: string,
+) {
+  const [saved] = await db
+    .select({ id: file.id })
+    .from(file)
+    .where(and(eq(file.id, id), eq(file.userId, userId)))
+    .limit(1);
+
+  if (!saved) {
+    await deleteObject(storageKey).catch(() => {});
+  }
+
+  await deleteReservation(userId, id);
+}
+
+// Step 1 of an upload: lock the quota budget, reserve the declared size, then
+// hand the browser a presigned POST whose policy cannot exceed that size.
 export async function createUpload(input: {
   name: string;
   size: number;
@@ -108,24 +141,136 @@ export async function createUpload(input: {
     return { error: "Unauthorized" };
   }
 
-  if (!Number.isFinite(input.size) || input.size < 1) {
+  if (!Number.isSafeInteger(input.size) || input.size < 1) {
     return { error: "No file provided" };
   }
 
-  if (input.size > FILE_MAX_SIZE_BYTES) {
-    return { error: `File is larger than ${FILE_MAX_SIZE_MB} MB` };
+  const { maxUploadSizeBytes, storageCapacityBytes } =
+    await getStoredAppSettings();
+
+  if (input.size > maxUploadSizeBytes) {
+    return { error: `File is larger than ${formatBytes(maxUploadSizeBytes)}` };
   }
 
   const id = crypto.randomUUID();
   const name = sanitizeFileName(input.name);
+  const storageKey = storageKeyFor(userId, id, name);
 
   await ensureBucket();
-  const { url, fields } = await createUploadUrl(
-    storageKeyFor(userId, id, name),
-    FILE_MAX_SIZE_BYTES,
+
+  const reserved = await db.transaction(async (tx) => {
+    if (storageCapacityBytes > 0) {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(${STORAGE_CAPACITY_LOCK_ID})`,
+      );
+    }
+
+    const [account] = await tx
+      .select({ quotaBytes: user.storageQuotaBytes })
+      .from(user)
+      .where(eq(user.id, userId))
+      .for("update");
+
+    if (!account) {
+      return { error: "Account not found", expiredKeys: [] };
+    }
+
+    const now = new Date();
+    const expired = await tx
+      .delete(uploadReservation)
+      .where(lt(uploadReservation.expiresAt, now))
+      .returning({ storageKey: uploadReservation.storageKey });
+    const expiredKeys = expired.map((row) => row.storageKey);
+
+    const [usedRow] = await tx
+      .select({ bytes: sql<string>`coalesce(sum(${file.size}), 0)::text` })
+      .from(file)
+      .where(eq(file.userId, userId));
+    const [reservedRow] = await tx
+      .select({
+        bytes: sql<string>`coalesce(sum(${uploadReservation.sizeBytes}), 0)::text`,
+      })
+      .from(uploadReservation)
+      .where(
+        and(
+          eq(uploadReservation.userId, userId),
+          gt(uploadReservation.expiresAt, now),
+        ),
+      );
+
+    const usedByUser =
+      Number(usedRow?.bytes ?? 0) + Number(reservedRow?.bytes ?? 0);
+
+    if (usedByUser + input.size > account.quotaBytes) {
+      const available = Math.max(0, account.quotaBytes - usedByUser);
+      return {
+        error: `Storage quota exceeded. ${formatBytes(available)} available.`,
+        expiredKeys,
+      };
+    }
+
+    if (storageCapacityBytes > 0) {
+      const [serverFiles] = await tx
+        .select({ bytes: sql<string>`coalesce(sum(${file.size}), 0)::text` })
+        .from(file);
+      const [serverReserved] = await tx
+        .select({
+          bytes: sql<string>`coalesce(sum(${uploadReservation.sizeBytes}), 0)::text`,
+        })
+        .from(uploadReservation)
+        .where(gt(uploadReservation.expiresAt, now));
+      const serverUsed =
+        Number(serverFiles?.bytes ?? 0) + Number(serverReserved?.bytes ?? 0);
+
+      if (serverUsed + input.size > storageCapacityBytes) {
+        return { error: "Server storage is full.", expiredKeys };
+      }
+    }
+
+    await tx.insert(uploadReservation).values({
+      id,
+      userId,
+      sizeBytes: input.size,
+      storageKey,
+      expiresAt: new Date(now.getTime() + UPLOAD_RESERVATION_TTL_MS),
+    });
+
+    return { expiredKeys };
+  });
+
+  // Delete expired objects after commit: an expired upload can no longer be
+  // completed, so its bytes are untracked and must not linger on disk.
+  await Promise.all(
+    reserved.expiredKeys.map((key) => deleteObject(key).catch(() => {})),
   );
 
-  return { id, name, url, fields };
+  if (reserved.error) {
+    return { error: reserved.error };
+  }
+
+  try {
+    const { url, fields } = await createUploadUrl(storageKey, input.size);
+    return { id, name, url, fields };
+  } catch {
+    await deleteReservation(userId, id);
+    return { error: "Could not start upload." };
+  }
+}
+
+export async function cancelUpload(id: string): Promise<{ error?: string }> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  if (!FILE_ID.test(id)) {
+    return {};
+  }
+
+  await deleteReservation(userId, id);
+  revalidatePath("/", "layout");
+  return {};
 }
 
 // Step 2: the object exists, so verify it and record metadata. The type comes
@@ -145,17 +290,30 @@ export async function completeUpload(input: {
     return { error: "Upload not found" };
   }
 
+  const [existing] = await db
+    .select({ id: file.id })
+    .from(file)
+    .where(and(eq(file.id, input.id), eq(file.userId, userId)))
+    .limit(1);
+
+  if (existing) {
+    return {};
+  }
+
   const name = sanitizeFileName(input.name);
   const storageKey = storageKeyFor(userId, input.id, name);
   const size = await objectSize(storageKey);
 
   if (size === null || size < 1) {
+    await deleteReservation(userId, input.id);
     return { error: "Upload not found" };
   }
 
-  if (size > FILE_MAX_SIZE_BYTES) {
-    await deleteObject(storageKey);
-    return { error: `File is larger than ${FILE_MAX_SIZE_MB} MB` };
+  const { maxUploadSizeBytes } = await getStoredAppSettings();
+
+  if (size > maxUploadSizeBytes) {
+    await cleanupFailedUpload(userId, input.id, storageKey);
+    return { error: `File is larger than ${formatBytes(maxUploadSizeBytes)}` };
   }
 
   const head = await readObjectHead(storageKey, SNIFF_BYTES).catch(() => null);
@@ -165,27 +323,69 @@ export async function completeUpload(input: {
   );
 
   try {
-    await db
-      .insert(file)
-      .values({
-        id: input.id,
-        userId,
-        name,
-        mimeType,
-        size,
-        storageKey,
-        lastViewedAt: new Date(),
-      })
-      .onConflictDoNothing();
+    const saved = await db.transaction(async (tx) => {
+      const now = new Date();
+      const [reservation] = await tx
+        .select({
+          sizeBytes: uploadReservation.sizeBytes,
+          expiresAt: uploadReservation.expiresAt,
+        })
+        .from(uploadReservation)
+        .where(
+          and(
+            eq(uploadReservation.id, input.id),
+            eq(uploadReservation.userId, userId),
+          ),
+        )
+        .for("update");
+
+      if (!reservation || reservation.expiresAt <= now) {
+        return { error: "Upload expired. Try again." };
+      }
+
+      if (size > reservation.sizeBytes) {
+        return { error: "File changed during upload." };
+      }
+
+      const [inserted] = await tx
+        .insert(file)
+        .values({
+          id: input.id,
+          userId,
+          name,
+          mimeType,
+          size,
+          storageKey,
+          lastViewedAt: now,
+        })
+        .onConflictDoNothing()
+        .returning({ id: file.id });
+
+      if (!inserted) {
+        return { error: "Could not save upload." };
+      }
+
+      await tx
+        .delete(uploadReservation)
+        .where(eq(uploadReservation.id, input.id));
+
+      return {};
+    });
+
+    if (saved.error) {
+      await cleanupFailedUpload(userId, input.id, storageKey);
+      return saved;
+    }
   } catch {
     // The bytes are already in storage; remove them so a failed upload does
     // not leave an object nobody can see or delete.
-    await deleteObject(storageKey).catch(() => {});
+    await cleanupFailedUpload(userId, input.id, storageKey);
     return { error: "Could not save upload." };
   }
 
   revalidatePath("/");
   revalidatePath("/recent");
+  revalidatePath("/", "layout");
 
   return {};
 }
@@ -468,6 +668,7 @@ export async function deleteFileForever(
   await db.delete(file).where(and(eq(file.id, id), eq(file.userId, userId)));
 
   revalidateFilePages(id);
+  revalidatePath("/", "layout");
 
   return {};
 }
@@ -497,6 +698,7 @@ export async function emptyTrash(): Promise<{ error?: string }> {
     .where(and(eq(file.userId, userId), isNotNull(file.deletedAt)));
 
   revalidateFilePages();
+  revalidatePath("/", "layout");
 
   return {};
 }

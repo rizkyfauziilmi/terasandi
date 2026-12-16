@@ -32,7 +32,11 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Progress } from "@/components/ui/progress";
-import { completeUpload, createUpload } from "@/app/(app)/actions";
+import {
+  cancelUpload,
+  completeUpload,
+  createUpload,
+} from "@/app/(app)/actions";
 import { formatBytes } from "@/lib/files/record";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
 
@@ -57,13 +61,12 @@ const nextId = () => `pending-${++pendingId}`;
 type UploadDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  maxFileSizeMb: number;
+  maxFileSizeBytes: number;
   initialFiles?: File[];
 };
 
 function toPendingFiles(
   files: File[],
-  maxFileSizeMb: number,
   maxFileSizeBytes: number,
 ): PendingFile[] {
   return files.map((file) =>
@@ -81,7 +84,7 @@ function toPendingFiles(
             file,
             status: "rejected" as const,
             progress: 0,
-            error: `File is larger than ${maxFileSizeMb} MB.`,
+            error: `File is larger than ${formatBytes(maxFileSizeBytes)}.`,
           }
         : {
             id: nextId(),
@@ -147,6 +150,7 @@ async function uploadFile(
   );
 
   if (postError) {
+    await cancelUpload(created.id);
     return { status: "error", progress: 0, error: postError };
   }
 
@@ -291,14 +295,13 @@ function UploadActions({
 export function UploadDialog({
   open,
   onOpenChange,
-  maxFileSizeMb,
+  maxFileSizeBytes,
   initialFiles,
 }: UploadDialogProps) {
   const [pending, setPending] = useState<PendingFile[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const seededRef = useRef<File[] | null>(null);
 
-  const maxFileSizeBytes = maxFileSizeMb * 1024 * 1024;
   const isUploading = pending.some((item) => item.status === "uploading");
   const uploadableCount = pending.filter(isUploadable).length;
   const canUpload = uploadableCount > 0 && !isUploading;
@@ -309,7 +312,7 @@ export function UploadDialog({
     if (isUploading) return;
     setPending((current) => [
       ...current,
-      ...toPendingFiles(files, maxFileSizeMb, maxFileSizeBytes),
+      ...toPendingFiles(files, maxFileSizeBytes),
     ]);
   });
 
@@ -321,9 +324,9 @@ export function UploadDialog({
     seededRef.current = initialFiles;
     setPending((current) => [
       ...current,
-      ...toPendingFiles(initialFiles, maxFileSizeMb, maxFileSizeBytes),
+      ...toPendingFiles(initialFiles, maxFileSizeBytes),
     ]);
-  }, [open, initialFiles, maxFileSizeMb, maxFileSizeBytes]);
+  }, [open, initialFiles, maxFileSizeBytes]);
 
   function handleOpenChange(next: boolean) {
     if (!next && isUploading) return;
@@ -336,7 +339,7 @@ export function UploadDialog({
 
     setPending((current) => [
       ...current,
-      ...toPendingFiles(Array.from(list), maxFileSizeMb, maxFileSizeBytes),
+      ...toPendingFiles(Array.from(list), maxFileSizeBytes),
     ]);
   }
 

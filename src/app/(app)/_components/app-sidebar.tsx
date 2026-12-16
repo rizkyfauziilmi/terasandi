@@ -3,6 +3,7 @@
 import {
   ClockIcon,
   FolderIcon,
+  LayoutDashboardIcon,
   Share2Icon,
   StarIcon,
   Trash2Icon,
@@ -10,6 +11,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
 
 import { Brand } from "@/components/brand";
 import {
@@ -26,17 +28,20 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { Progress } from "@/components/ui/progress";
+import { authClient } from "@/lib/auth/client";
+import { parseUser } from "@/lib/user/profile";
 import { version } from "../../../../package.json";
-
-const STORAGE_TOTAL_GB = 10;
-const STORAGE_USED_GB = 2.4;
-const STORAGE_PERCENT = Math.round((STORAGE_USED_GB / STORAGE_TOTAL_GB) * 100);
 
 type NavItem = {
   href: string;
   icon: LucideIcon;
   title: string;
+};
+
+const DASHBOARD_ITEM: NavItem = {
+  title: "Dashboard",
+  icon: LayoutDashboardIcon,
+  href: "/dashboard",
 };
 
 const NAV_ITEMS: NavItem[] = [
@@ -49,6 +54,9 @@ const NAV_ITEMS: NavItem[] = [
 
 function SidebarNavMenu({ pathname }: { pathname: string }) {
   const { setOpenMobile } = useSidebar();
+  const { data: session } = authClient.useSession();
+  const isAdmin = parseUser(session?.user).isAdmin;
+  const items = isAdmin ? [DASHBOARD_ITEM, ...NAV_ITEMS] : NAV_ITEMS;
 
   return (
     <SidebarContent>
@@ -56,7 +64,7 @@ function SidebarNavMenu({ pathname }: { pathname: string }) {
         <SidebarGroupLabel>Workspace</SidebarGroupLabel>
         <SidebarGroupContent>
           <SidebarMenu>
-            {NAV_ITEMS.map((item) => (
+            {items.map((item) => (
               <SidebarMenuItem key={item.title}>
                 <SidebarMenuButton
                   tooltip={item.title}
@@ -76,28 +84,7 @@ function SidebarNavMenu({ pathname }: { pathname: string }) {
   );
 }
 
-function StorageUsage() {
-  return (
-    <SidebarFooter className="group-data-[collapsible=icon]:hidden">
-      <SidebarGroup className="p-0">
-        <SidebarGroupLabel>Storage</SidebarGroupLabel>
-        <SidebarGroupContent className="flex flex-col gap-2 px-2">
-          <Progress
-            value={STORAGE_PERCENT}
-            aria-label="Storage used"
-            getAriaValueText={() => `${STORAGE_PERCENT}% used`}
-          />
-          <p className="text-xs text-muted-foreground">
-            {STORAGE_USED_GB} GB of {STORAGE_TOTAL_GB} GB used
-          </p>
-        </SidebarGroupContent>
-      </SidebarGroup>
-      <p className="px-2 text-xs text-muted-foreground">Terasandi v{version}</p>
-    </SidebarFooter>
-  );
-}
-
-export function AppSidebar() {
+export function AppSidebar({ storageUsage }: { storageUsage: ReactNode }) {
   const pathname = usePathname();
   const { setOpenMobile } = useSidebar();
 
@@ -119,7 +106,12 @@ export function AppSidebar() {
       </SidebarHeader>
 
       <SidebarNavMenu pathname={pathname} />
-      <StorageUsage />
+      <SidebarFooter className="group-data-[collapsible=icon]:hidden">
+        {storageUsage}
+        <p className="px-2 text-xs text-muted-foreground">
+          Terasandi v{version}
+        </p>
+      </SidebarFooter>
 
       <SidebarRail />
     </Sidebar>

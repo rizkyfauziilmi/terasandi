@@ -6,6 +6,7 @@ import {
   boolean,
   index,
   bigint,
+  integer,
 } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
@@ -17,6 +18,9 @@ export const user = pgTable("user", {
   displayUsername: text("display_username"),
   image: text("image"),
   role: text("role"),
+  storageQuotaBytes: bigint("storage_quota_bytes", { mode: "number" })
+    .default(10737418240)
+    .notNull(),
   banned: boolean("banned").default(false),
   banReason: text("ban_reason"),
   banExpires: timestamp("ban_expires"),
@@ -117,6 +121,37 @@ export const file = pgTable(
   ],
 );
 
+export const uploadReservation = pgTable(
+  "upload_reservation",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    storageKey: text("storage_key").notNull(),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("upload_reservation_userId_idx").on(table.userId),
+    index("upload_reservation_expiresAt_idx").on(table.expiresAt),
+  ],
+);
+
+export const appSetting = pgTable("app_setting", {
+  id: integer("id").primaryKey(),
+  maxUploadSizeBytes: bigint("max_upload_size_bytes", { mode: "number" })
+    .default(1073741824)
+    .notNull(),
+  storageCapacityBytes: bigint("storage_capacity_bytes", { mode: "number" })
+    .default(0)
+    .notNull(),
+  defaultUserQuotaBytes: bigint("default_user_quota_bytes", { mode: "number" })
+    .default(10737418240)
+    .notNull(),
+});
+
 export const fileRelations = relations(file, ({ one }) => ({
   user: one(user, {
     fields: [file.userId],
@@ -128,7 +163,18 @@ export const userRelations = relations(user, ({ many }) => ({
   sessions: many(session),
   accounts: many(account),
   files: many(file),
+  uploadReservations: many(uploadReservation),
 }));
+
+export const uploadReservationRelations = relations(
+  uploadReservation,
+  ({ one }) => ({
+    user: one(user, {
+      fields: [uploadReservation.userId],
+      references: [user.id],
+    }),
+  }),
+);
 
 export const sessionRelations = relations(session, ({ one }) => ({
   user: one(user, {

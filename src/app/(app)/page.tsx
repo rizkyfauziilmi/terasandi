@@ -5,7 +5,7 @@ import { Suspense } from "react";
 
 import { auth } from "@/lib/auth/server";
 import { listFiles } from "@/lib/queries/file";
-import { FILE_MAX_SIZE_MB } from "@/lib/files/record";
+import { getStoredAppSettings } from "@/lib/settings/app-settings";
 
 import {
   DriveBrowser,
@@ -23,9 +23,12 @@ async function DriveFiles() {
     redirect("/login");
   }
 
-  const files = await listFiles(session.user.id);
+  const [files, { maxUploadSizeBytes }] = await Promise.all([
+    listFiles(session.user.id),
+    getStoredAppSettings(),
+  ]);
 
-  return <DriveBrowser files={files} maxFileSizeMb={FILE_MAX_SIZE_MB} />;
+  return <DriveBrowser files={files} maxFileSizeBytes={maxUploadSizeBytes} />;
 }
 
 export default function Home() {
