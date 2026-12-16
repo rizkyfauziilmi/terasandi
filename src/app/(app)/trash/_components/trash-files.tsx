@@ -199,7 +199,7 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 md:p-8">
+    <>
       <header className="flex flex-col gap-1">
         <h1 className="font-heading text-2xl leading-snug font-semibold">
           Trash
@@ -317,6 +317,6 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   );
 }

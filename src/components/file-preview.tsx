@@ -271,7 +271,7 @@ export function FilePreview({
   }
 
   return (
-    <div className="mx-auto flex h-[calc(100svh-3.5rem)] w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+    <div className="mx-auto flex h-[calc(100svh-3.5rem)] w-full flex-col gap-4 p-4 md:p-6">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted">
@@ -309,7 +309,7 @@ export function FilePreview({
 
 export function FilePreviewSkeleton() {
   return (
-    <div className="mx-auto flex h-[calc(100svh-3.5rem)] w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+    <div className="mx-auto flex h-[calc(100svh-3.5rem)] w-full flex-col gap-4 p-4 md:p-6">
       <div className="flex items-center gap-3">
         <Skeleton className="size-10 rounded-lg" />
         <div className="flex flex-col gap-2">
