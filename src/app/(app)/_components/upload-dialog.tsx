@@ -2,6 +2,7 @@
 
 import { Loader2Icon, PlusIcon, UploadIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { mutate } from "swr";
 
 import { FileTypeIcon } from "@/components/file-icon";
 import {
@@ -387,6 +388,10 @@ export function UploadDialog({
           entry.id === target.id ? { ...entry, ...result } : entry,
         ),
       );
+    }
+
+    if (uploaded > 0) {
+      void mutate("admin/storage", undefined, { revalidate: true });
     }
 
     if (uploaded === targets.length) {

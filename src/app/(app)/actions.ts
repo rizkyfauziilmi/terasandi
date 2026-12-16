@@ -244,6 +244,8 @@ export async function createUpload(input: {
     reserved.expiredKeys.map((key) => deleteObject(key).catch(() => {})),
   );
 
+  revalidatePath("/dashboard");
+
   if (reserved.error) {
     return { error: reserved.error };
   }
@@ -411,17 +413,16 @@ export async function renameFile(
   const [row] = await db
     .update(file)
     .set({ name: sanitized })
-    .where(and(eq(file.id, id), eq(file.userId, userId)))
+    .where(
+      and(eq(file.id, id), eq(file.userId, userId), isNull(file.deletedAt)),
+    )
     .returning(fileRecordColumns);
 
   if (!row) {
     return { error: "File not found" };
   }
 
-  revalidatePath("/");
-  revalidatePath("/shared");
-  revalidatePath("/starred");
-  revalidatePath("/recent");
+  revalidateFilePages(id);
 
   return { file: serializeFile(row) };
 }

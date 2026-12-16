@@ -2,6 +2,7 @@
 
 import { MoreHorizontalIcon, RotateCcwIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
+import { mutate } from "swr";
 
 import {
   deleteFileForever,
@@ -160,6 +161,7 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
         throw new Error(result.error);
       }
 
+      void mutate("admin/storage", undefined, { revalidate: true });
       setDeleteTarget(null);
       notifySuccess("File deleted forever.", FILE_TOAST_ID);
     } catch (error) {
@@ -186,6 +188,7 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
         throw new Error(result.error);
       }
 
+      void mutate("admin/storage", undefined, { revalidate: true });
       setEmptyOpen(false);
       notifySuccess("Trash emptied.", FILE_TOAST_ID);
     } catch (error) {
