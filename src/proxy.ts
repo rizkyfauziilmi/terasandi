@@ -2,9 +2,17 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { db } from "@/db";
 import { user } from "@/db/schema";
+import { isAdmin } from "@/lib/auth/is-admin";
 import { auth } from "@/lib/auth/server";
 
 const GUEST_ONLY = ["/login", "/onboarding"];
+const ADMIN_ONLY = ["/dashboard"];
+
+function matchesRoute(pathname: string, routes: string[]) {
+  return routes.some(
+    (route) => pathname === route || pathname.startsWith(`${route}/`),
+  );
+}
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -14,6 +22,11 @@ export async function proxy(request: NextRequest) {
     if (GUEST_ONLY.includes(pathname)) {
       return NextResponse.redirect(new URL("/", request.url));
     }
+
+    if (matchesRoute(pathname, ADMIN_ONLY) && !isAdmin(session.user.role)) {
+      return NextResponse.redirect(new URL("/", request.url));
+    }
+
     return NextResponse.next();
   }
 
@@ -32,6 +45,8 @@ export const config = {
   matcher: [
     "/",
     "/files/:path*",
+    "/dashboard",
+    "/dashboard/:path*",
     "/settings",
     "/settings/:path*",
     "/login",
