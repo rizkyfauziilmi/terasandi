@@ -24,6 +24,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { Progress } from "@/components/ui/progress";
 import { version } from "../../../../package.json";
@@ -47,6 +48,8 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 function SidebarNavMenu({ pathname }: { pathname: string }) {
+  const { setOpenMobile } = useSidebar();
+
   return (
     <SidebarContent>
       <SidebarGroup>
@@ -59,6 +62,7 @@ function SidebarNavMenu({ pathname }: { pathname: string }) {
                   tooltip={item.title}
                   isActive={item.href === pathname}
                   render={<Link href={item.href} />}
+                  onClick={() => setOpenMobile(false)}
                 >
                   <item.icon />
                   <span>{item.title}</span>
@@ -95,6 +99,7 @@ function StorageUsage() {
 
 export function AppSidebar() {
   const pathname = usePathname();
+  const { setOpenMobile } = useSidebar();
 
   return (
     <Sidebar collapsible="icon">
@@ -105,6 +110,7 @@ export function AppSidebar() {
               size="lg"
               tooltip="Terasandi"
               render={<Link href="/" />}
+              onClick={() => setOpenMobile(false)}
             >
               <Brand />
             </SidebarMenuButton>
