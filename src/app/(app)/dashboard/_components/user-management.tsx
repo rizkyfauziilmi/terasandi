@@ -12,6 +12,7 @@ import {
   UserMinusIcon,
   UserPlusIcon,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import useSWR from "swr";
@@ -694,6 +695,7 @@ function ConfirmActionDialog({
 }
 
 export function UserManagement() {
+  const router = useRouter();
   const { data: session } = authClient.useSession();
   const currentUser = parseUser(session?.user);
   const isAdmin = currentUser.isAdmin;
@@ -799,6 +801,7 @@ export function UserManagement() {
     notifySuccess(`${username} can now sign in.`, TOAST_ID);
     setCreateOpen(false);
     refresh();
+    router.refresh();
   }
 
   async function handleResetPassword({ newPassword }: ResetPasswordValues) {
@@ -860,6 +863,7 @@ export function UserManagement() {
 
     notifySuccess(`${user.name} was removed.`, TOAST_ID);
     refresh();
+    router.refresh();
   }
 
   async function handleConfirm() {
