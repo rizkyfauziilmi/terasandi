@@ -16,9 +16,9 @@ import {
   DataTableColumnHeader,
   type DataTableFeatures,
 } from "@/components/data-table";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { UserAvatar } from "@/components/user-avatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -154,9 +154,12 @@ export function createUserColumns(actions: UserColumnActions) {
 
           return (
             <div className="flex items-center gap-2">
-              <Avatar size="sm">
-                <AvatarFallback>{memberUser.initials}</AvatarFallback>
-              </Avatar>
+              <UserAvatar
+                name={memberUser.name}
+                image={memberUser.image}
+                initials={memberUser.initials}
+                size="sm"
+              />
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="truncate font-medium">

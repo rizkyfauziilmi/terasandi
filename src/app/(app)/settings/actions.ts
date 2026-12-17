@@ -1,26 +1,36 @@
 "use server";
 
+import { APIError } from "better-auth/api";
+import { fileTypeFromBuffer } from "file-type";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 
-import { isAdmin } from "@/lib/auth/is-admin";
 import { auth } from "@/lib/auth/server";
-import { BYTES_PER_GB } from "@/lib/files/record";
+import { requireAdmin, requireUser } from "@/lib/auth/session";
+import { BYTES_PER_GB, formatBytes } from "@/lib/files/record";
+import {
+  createUploadUrl,
+  deleteObject,
+  ensureBucket,
+  objectSize,
+  readObjectHead,
+} from "@/lib/files/storage";
 import {
   getStoredAppSettings,
   setStoredAppSettings,
 } from "@/lib/settings/app-settings";
+import {
+  AVATAR_MAX_BYTES,
+  avatarExtensionForMime,
+  avatarImageUrl,
+  avatarStorageKey,
+  parseAvatarExtension,
+  parseAvatarUrl,
+} from "@/lib/user/avatar";
 import { updateAppSettingsSchema } from "./_components/app-settings-schema";
+import { profileSchema } from "./_components/profile-schema";
 
-async function requireAdmin() {
-  const session = await auth.api.getSession({ headers: await headers() });
-
-  if (!session || !isAdmin(session.user.role)) {
-    return null;
-  }
-
-  return session.user;
-}
+const AVATAR_SNIFF_BYTES = 4100;
 
 export async function getAppSettings(): Promise<{
   error?: string;
@@ -64,6 +74,197 @@ export async function updateAppSettings(input: {
   revalidatePath("/", "layout");
   revalidatePath("/settings");
   revalidatePath("/dashboard");
+
+  return {};
+}
+
+export async function updateProfile(input: {
+  username: string;
+}): Promise<{ error?: string; field?: "username" }> {
+  const currentUser = await requireUser();
+
+  if (!currentUser) {
+    return { error: "Unauthorized" };
+  }
+
+  const parsed = profileSchema.safeParse(input);
+
+  if (!parsed.success) {
+    return {
+      error: parsed.error.issues[0]?.message ?? "Enter a valid username.",
+      field: "username",
+    };
+  }
+
+  // Profile only edits the username. The display name follows the email local
+  // part, and email itself is not editable here. Better Auth's username plugin
+  // keeps displayUsername separate from the normalized username, so send both
+  // or the old display name stays in the session.
+  const name = currentUser.email.split("@")[0] || currentUser.name;
+  const username = parsed.data.username;
+
+  try {
+    await auth.api.updateUser({
+      body: {
+        name,
+        username,
+        displayUsername: username,
+      },
+      headers: await headers(),
+    });
+  } catch (error) {
+    if (error instanceof APIError) {
+      const message = error.message || "Could not update profile.";
+
+      return {
+        error: message,
+        field: /username/i.test(message) ? "username" : undefined,
+      };
+    }
+
+    return { error: "Could not update profile." };
+  }
+
+  revalidatePath("/settings");
+  revalidatePath("/", "layout");
+
+  return {};
+}
+
+export async function createAvatarUpload(input: {
+  type: string;
+  size: number;
+}): Promise<{
+  error?: string;
+  url?: string;
+  fields?: Record<string, string>;
+  ext?: string;
+}> {
+  const currentUser = await requireUser();
+
+  if (!currentUser) {
+    return { error: "Unauthorized" };
+  }
+
+  if (!Number.isSafeInteger(input.size) || input.size < 1) {
+    return { error: "Choose an image to upload." };
+  }
+
+  if (input.size > AVATAR_MAX_BYTES) {
+    return { error: `Image is larger than ${formatBytes(AVATAR_MAX_BYTES)}.` };
+  }
+
+  const ext = avatarExtensionForMime(input.type);
+
+  if (!ext) {
+    return { error: "Use a PNG, JPG, WebP or GIF image." };
+  }
+
+  try {
+    await ensureBucket();
+
+    const { url, fields } = await createUploadUrl(
+      avatarStorageKey(currentUser.id, ext),
+      AVATAR_MAX_BYTES,
+    );
+
+    return { url, fields, ext };
+  } catch {
+    return { error: "Could not start upload." };
+  }
+}
+
+export async function completeAvatarUpload(input: {
+  ext: string;
+}): Promise<{ error?: string; image?: string }> {
+  const currentUser = await requireUser();
+
+  if (!currentUser) {
+    return { error: "Unauthorized" };
+  }
+
+  const ext = parseAvatarExtension(input.ext);
+
+  if (!ext) {
+    return { error: "Use a PNG, JPG, WebP or GIF image." };
+  }
+
+  const storageKey = avatarStorageKey(currentUser.id, ext);
+  const size = await objectSize(storageKey).catch(() => null);
+
+  if (size === null || size < 1) {
+    return { error: "Upload not found." };
+  }
+
+  if (size > AVATAR_MAX_BYTES) {
+    await deleteObject(storageKey).catch(() => {});
+    return { error: `Image is larger than ${formatBytes(AVATAR_MAX_BYTES)}.` };
+  }
+
+  const head = await readObjectHead(storageKey, AVATAR_SNIFF_BYTES).catch(
+    () => null,
+  );
+  const detected = head ? await fileTypeFromBuffer(head) : undefined;
+
+  if (
+    !detected ||
+    detected.ext !== ext ||
+    !detected.mime.startsWith("image/")
+  ) {
+    await deleteObject(storageKey).catch(() => {});
+    return { error: "File is not a valid image." };
+  }
+
+  const previous = parseAvatarUrl(currentUser.image);
+  const image = avatarImageUrl(currentUser.id, ext);
+
+  try {
+    await auth.api.updateUser({
+      body: { image },
+      headers: await headers(),
+    });
+  } catch {
+    return { error: "Could not save profile photo." };
+  }
+
+  if (previous && previous.userId === currentUser.id && previous.ext !== ext) {
+    await deleteObject(avatarStorageKey(currentUser.id, previous.ext)).catch(
+      () => {},
+    );
+  }
+
+  revalidatePath("/settings");
+  revalidatePath("/", "layout");
+
+  return { image };
+}
+
+export async function removeAvatar(): Promise<{ error?: string }> {
+  const currentUser = await requireUser();
+
+  if (!currentUser) {
+    return { error: "Unauthorized" };
+  }
+
+  const previous = parseAvatarUrl(currentUser.image);
+
+  try {
+    await auth.api.updateUser({
+      body: { image: null },
+      headers: await headers(),
+    });
+  } catch {
+    return { error: "Could not remove profile photo." };
+  }
+
+  if (previous && previous.userId === currentUser.id) {
+    await deleteObject(avatarStorageKey(currentUser.id, previous.ext)).catch(
+      () => {},
+    );
+  }
+
+  revalidatePath("/settings");
+  revalidatePath("/", "layout");
 
   return {};
 }

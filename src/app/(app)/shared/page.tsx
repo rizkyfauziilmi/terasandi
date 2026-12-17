@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
-import { auth } from "@/lib/auth/server";
+import { requireUser } from "@/lib/auth/session";
 import { listSharedFiles } from "@/lib/queries/file";
 
 import { DriveBrowserSkeleton } from "../_components/drive-browser";
@@ -14,13 +13,13 @@ export const metadata: Metadata = {
 };
 
 async function SharedFiles() {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const user = await requireUser();
 
-  if (!session) {
+  if (!user) {
     redirect("/login");
   }
 
-  const files = await listSharedFiles(session.user.id);
+  const files = await listSharedFiles(user.id);
 
   return <SharedLinks files={files} />;
 }

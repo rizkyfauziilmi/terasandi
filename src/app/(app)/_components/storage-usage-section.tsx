@@ -1,17 +1,15 @@
-import { headers } from "next/headers";
-
-import { auth } from "@/lib/auth/server";
+import { requireUser } from "@/lib/auth/session";
 import { getStorageOverview } from "@/lib/queries/storage";
 import { StorageUsage } from "./storage-usage";
 
 export async function StorageUsageSection() {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const user = await requireUser();
 
-  if (!session) {
+  if (!user) {
     return null;
   }
 
-  const overview = await getStorageOverview(session.user.id);
+  const overview = await getStorageOverview(user.id);
 
   if (!overview) {
     return null;

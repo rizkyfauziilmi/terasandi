@@ -2,25 +2,13 @@
 
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 
 import { db } from "@/db";
 import { user } from "@/db/schema";
-import { isAdmin } from "@/lib/auth/is-admin";
-import { auth } from "@/lib/auth/server";
+import { requireAdmin } from "@/lib/auth/session";
 import { BYTES_PER_GB } from "@/lib/files/record";
 import { listUserStorage } from "@/lib/queries/storage";
 import { updateQuotaSchema } from "./_components/quota-schema";
-
-async function requireAdmin() {
-  const session = await auth.api.getSession({ headers: await headers() });
-
-  if (!session || !isAdmin(session.user.role)) {
-    return null;
-  }
-
-  return session.user;
-}
 
 export async function getUserStorage(): Promise<{
   error?: string;

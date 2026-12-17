@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 
 import { ShareButton } from "@/app/(app)/_components/share-dialog";
 import { FilePreview, FilePreviewSkeleton } from "@/components/file-preview";
-import { auth } from "@/lib/auth/server";
+import { requireUser } from "@/lib/auth/session";
 import { getFileById } from "@/lib/queries/file";
 import { readResponse } from "@/lib/files/record";
 import { createReadUrl } from "@/lib/files/storage";
@@ -22,15 +21,15 @@ async function FilePreviewContent({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const user = await requireUser();
 
-  if (!session) {
+  if (!user) {
     redirect("/login");
   }
 
   const { id } = await params;
 
-  const row = await getFileById(id, session.user.id);
+  const row = await getFileById(id, user.id);
 
   if (!row) {
     notFound();

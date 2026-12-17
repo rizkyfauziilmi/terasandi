@@ -4,11 +4,10 @@ import { randomBytes } from "node:crypto";
 import { and, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { fileTypeFromBuffer } from "file-type";
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 
 import { db } from "@/db";
 import { file, uploadReservation, user } from "@/db/schema";
-import { auth } from "@/lib/auth/server";
+import { requireUser } from "@/lib/auth/session";
 import { fileRecordColumns, getFileById } from "@/lib/queries/file";
 import {
   extensionOf,
@@ -51,9 +50,9 @@ function storageKeyFor(userId: string, id: string, name: string) {
 }
 
 async function currentUserId() {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const user = await requireUser();
 
-  return session?.user.id ?? null;
+  return user?.id ?? null;
 }
 
 function revalidateFilePages(id?: string) {

@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
-import { auth } from "@/lib/auth/server";
+import { requireUser } from "@/lib/auth/session";
 import { listFiles } from "@/lib/queries/file";
 import { getStoredAppSettings } from "@/lib/settings/app-settings";
 
@@ -17,14 +16,14 @@ export const metadata: Metadata = {
 };
 
 async function DriveFiles() {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const user = await requireUser();
 
-  if (!session) {
+  if (!user) {
     redirect("/login");
   }
 
   const [files, { maxUploadSizeBytes }] = await Promise.all([
-    listFiles(session.user.id),
+    listFiles(user.id),
     getStoredAppSettings(),
   ]);
 
