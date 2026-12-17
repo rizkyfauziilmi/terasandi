@@ -23,6 +23,8 @@ S3-compatible storage, and keeps account management in your hands.
   editing `.env`.
 - **S3-compatible storage** — uploads and downloads go straight from the browser
   to storage through presigned URLs; file bytes never pass through the app.
+- **Profile settings** — update your name, username, and profile photo. Avatars
+  are stored in S3/MinIO and served through presigned URLs.
 - **Light and dark themes.**
 
 ## Tech stack
