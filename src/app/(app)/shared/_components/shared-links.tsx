@@ -1,11 +1,29 @@
 "use client";
 
-import { CheckIcon, CopyIcon, LinkIcon, LockIcon } from "lucide-react";
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { LinkIcon, UnlinkIcon } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
+import type { RowSelectionState, SortingState } from "@tanstack/react-table";
 
+import { revokeShare } from "@/app/(app)/actions";
 import { ShareDialog } from "@/app/(app)/_components/share-dialog";
-import { FileTypeIcon } from "@/components/file-icon";
+import {
+  DataTable,
+  DataTableEmptyState,
+  DataTableNoResults,
+  DataTablePagination,
+  DataTableToolbar,
+  useDataTable,
+} from "@/components/data-table";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -14,123 +32,87 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { copyText } from "@/lib/ui/clipboard";
-import {
-  FILE_TOAST_ID,
-  shareExpiryLabel,
-  type FileRecord,
-} from "@/lib/files/record";
+import { FILE_TOAST_ID, type FileRecord } from "@/lib/files/record";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
+import { createSharedLinkColumns } from "./shared-columns";
 
-function SharedLinkRow({
-  file,
-  onManage,
-}: {
-  file: FileRecord;
-  onManage: () => void;
-}) {
-  const [copied, setCopied] = useState(false);
-  const expiry = shareExpiryLabel(file.shareExpiresAt);
-  const expired = expiry.startsWith("Expired");
+export function SharedLinks({ files }: { files: FileRecord[] }) {
+  const [shareTarget, setShareTarget] = useState<FileRecord | null>(null);
+  const [revokeTargets, setRevokeTargets] = useState<FileRecord[] | null>(null);
+  const [isRevoking, setIsRevoking] = useState(false);
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const handleManage = useCallback(
+    (file: FileRecord) => setShareTarget(file),
+    [],
+  );
+  const columns = useMemo(
+    () => createSharedLinkColumns(handleManage),
+    [handleManage],
+  );
+  const table = useDataTable({
+    data: files,
+    columns,
+    getRowId: (file) => file.id,
+    state: { rowSelection, sorting },
+    onRowSelectionChange: setRowSelection,
+    onSortingChange: setSorting,
+  });
 
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 2000);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
+  const selectedFiles = table
+    .getFilteredSelectedRowModel()
+    .rows.map((row) => row.original);
+  const searchQuery =
+    (table.getColumn("name")?.getFilterValue() as string | undefined) ?? "";
+  const filteredCount = table.getFilteredRowModel().rows.length;
+  const revokeCount = revokeTargets?.length ?? 0;
 
-  async function handleCopy() {
-    if (!file.shareToken) return;
+  async function confirmRevoke() {
+    if (!revokeTargets || isRevoking) return;
 
-    const expiredNow =
-      file.shareExpiresAt !== null &&
-      new Date(file.shareExpiresAt).getTime() <= Date.now();
+    const targets = revokeTargets;
 
-    if (expiredNow) {
+    setIsRevoking(true);
+
+    const results = await Promise.all(
+      targets.map((target) =>
+        revokeShare(target.id).catch(() => ({
+          error: "Could not revoke the link.",
+        })),
+      ),
+    );
+    const revoked = targets.filter((_, index) => !results[index].error);
+    const failed = targets.length - revoked.length;
+
+    setIsRevoking(false);
+    setRevokeTargets(null);
+    setRowSelection((current) => {
+      const next = { ...current };
+
+      for (const file of revoked) {
+        delete next[file.id];
+      }
+
+      return next;
+    });
+
+    if (failed > 0) {
       notifyError(
-        "Link expired. Pick a new expiry before copying it.",
+        revoked.length === 0
+          ? "No links were revoked."
+          : `${revoked.length} of ${targets.length} links revoked.`,
         FILE_TOAST_ID,
       );
       return;
     }
 
-    try {
-      await copyText(`${window.location.origin}/s/${file.shareToken}`);
-      setCopied(true);
-      notifySuccess("Link copied.", FILE_TOAST_ID);
-    } catch {
-      notifyError("Could not copy link.", FILE_TOAST_ID);
-    }
+    notifySuccess(
+      revoked.length === 1
+        ? "Public link revoked."
+        : `${revoked.length} links revoked.`,
+      FILE_TOAST_ID,
+    );
   }
-
-  return (
-    <TableRow className="h-9">
-      <TableCell className="max-w-0 py-2 pl-4">
-        <div className="flex items-center gap-2">
-          <FileTypeIcon
-            mimeType={file.mimeType}
-            className="size-4 shrink-0 text-muted-foreground"
-          />
-          <Link
-            href={`/files/${file.id}/preview`}
-            className="truncate hover:underline"
-            title={file.name}
-          >
-            {file.name}
-          </Link>
-          {file.sharePassword ? (
-            <LockIcon
-              className="size-3 shrink-0 text-muted-foreground"
-              aria-label="Password protected"
-            />
-          ) : null}
-        </div>
-      </TableCell>
-      <TableCell>
-        <span
-          className={expired ? "text-destructive" : "text-muted-foreground"}
-        >
-          {expiry}
-        </span>
-      </TableCell>
-      <TableCell className="w-10 pr-4">
-        <div className="flex items-center justify-end gap-1">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={copied ? "Copied" : `Copy link to ${file.name}`}
-            disabled={expired}
-            onClick={handleCopy}
-          >
-            {copied ? <CheckIcon /> : <CopyIcon />}
-          </Button>
-          <Button variant="outline" size="xs" onClick={onManage}>
-            <LinkIcon />
-            Manage
-          </Button>
-        </div>
-      </TableCell>
-    </TableRow>
-  );
-}
-
-export function SharedLinks({ files }: { files: FileRecord[] }) {
-  const [shareTarget, setShareTarget] = useState<FileRecord | null>(null);
 
   return (
     <>
@@ -152,44 +134,87 @@ export function SharedLinks({ files }: { files: FileRecord[] }) {
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="px-2">
+        <CardContent className="flex flex-col gap-3 px-2">
           {files.length === 0 ? (
-            <Empty className="border px-4 py-12">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <LinkIcon />
-                </EmptyMedia>
-                <EmptyTitle>No shared links yet</EmptyTitle>
-                <EmptyDescription>
-                  Open a file&apos;s Share dialog from My drive to create a
-                  public link.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
+            <DataTableEmptyState
+              icon={<LinkIcon />}
+              title="No shared links yet"
+              description="Open a file's Share dialog from My drive to create a public link."
+            />
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead className="pl-4">Name</TableHead>
-                  <TableHead>Expired at</TableHead>
-                  <TableHead className="w-10 pr-4">
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {files.map((file) => (
-                  <SharedLinkRow
-                    key={file.id}
-                    file={file}
-                    onManage={() => setShareTarget(file)}
-                  />
-                ))}
-              </TableBody>
-            </Table>
+            <>
+              <DataTableToolbar
+                table={table}
+                searchColumn="name"
+                searchPlaceholder="Search shared files"
+                toolbarEnd={
+                  selectedFiles.length > 0 ? (
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      disabled={isRevoking}
+                      onClick={() => setRevokeTargets(selectedFiles)}
+                    >
+                      <UnlinkIcon />
+                      {selectedFiles.length === 1
+                        ? "Revoke link"
+                        : "Revoke links"}
+                    </Button>
+                  ) : null
+                }
+              />
+              {filteredCount > 0 ? (
+                <>
+                  <DataTable table={table} rowClassName="h-9" />
+                  <DataTablePagination table={table} itemLabel="file" />
+                </>
+              ) : (
+                <DataTableNoResults
+                  query={searchQuery}
+                  onClear={() => table.getColumn("name")?.setFilterValue("")}
+                  itemLabel="files"
+                />
+              )}
+            </>
           )}
         </CardContent>
       </Card>
+
+      <AlertDialog
+        open={revokeTargets !== null}
+        onOpenChange={(open) => {
+          if (!open && !isRevoking) setRevokeTargets(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {revokeCount === 1
+                ? "Revoke public link?"
+                : `Revoke ${revokeCount} public links?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {revokeCount === 1
+                ? `The link to “${revokeTargets?.[0].name}” will stop working immediately. The file stays in your drive and stays private.`
+                : `The ${revokeCount} selected links will stop working immediately. The files stay in your drive and stay private.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isRevoking}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={isRevoking}
+              onClick={confirmRevoke}
+            >
+              {isRevoking
+                ? "Revoking…"
+                : revokeCount === 1
+                  ? "Revoke link"
+                  : `Revoke ${revokeCount} links`}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {shareTarget ? (
         <ShareDialog

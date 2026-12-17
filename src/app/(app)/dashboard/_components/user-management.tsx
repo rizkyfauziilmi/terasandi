@@ -2,21 +2,24 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
-  CircleCheckIcon,
-  HardDriveIcon,
   KeyRoundIcon,
-  MoreHorizontalIcon,
-  ShieldCheckIcon,
   TriangleAlertIcon,
-  UserCogIcon,
   UserMinusIcon,
   UserPlusIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import useSWR from "swr";
+import type { RowSelectionState, SortingState } from "@tanstack/react-table";
 
+import {
+  DataTable,
+  DataTableNoResults,
+  DataTablePagination,
+  DataTableToolbar,
+  useDataTable,
+} from "@/components/data-table";
 import { authClient } from "@/lib/auth/client";
 import { BYTES_PER_GB, formatBytes } from "@/lib/files/record";
 import type { UserStorageSummary } from "@/lib/queries/storage";
@@ -32,8 +35,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -43,13 +44,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   Field,
   FieldError,
@@ -65,16 +59,10 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableCell, TableRow } from "@/components/ui/table";
 import { getUserStorage, updateUserQuota } from "../actions";
 import { quotaSchema, type QuotaValues } from "./quota-schema";
+import { createUserColumns, type UserTableRow } from "./user-columns";
 import {
   createUserSchema,
   resetPasswordSchema,
@@ -85,156 +73,7 @@ import type { ConfirmAction, ManagedUser, UserRole } from "./user-types";
 
 const TOAST_ID = "dashboard-users";
 
-function roleLabel(role?: string | null) {
-  if (!role) {
-    return "User";
-  }
-
-  return role
-    .split(",")
-    .map((value) => value.charAt(0).toUpperCase() + value.slice(1))
-    .join(", ");
-}
-
-type MemberRowProps = {
-  member: ManagedUser;
-  storage: UserStorageSummary | undefined;
-  isSelf: boolean;
-  isRoot: boolean;
-  onRoleChange: (member: ManagedUser, role: UserRole) => void;
-  onQuotaChange: (member: ManagedUser) => void;
-  onResetPassword: (member: ManagedUser) => void;
-  onConfirm: (action: ConfirmAction) => void;
-};
-
-function MemberRow({
-  member,
-  storage,
-  isSelf,
-  isRoot,
-  onRoleChange,
-  onQuotaChange,
-  onResetPassword,
-  onConfirm,
-}: MemberRowProps) {
-  const memberUser = parseUser(member);
-  const memberIsAdmin = memberUser.isAdmin;
-  const overQuota = storage ? storage.usedBytes > storage.quotaBytes : false;
-
-  return (
-    <TableRow className="h-12">
-      <TableCell className="max-w-0 pl-4">
-        <div className="flex items-center gap-2">
-          <Avatar size="sm">
-            <AvatarFallback>{memberUser.initials}</AvatarFallback>
-          </Avatar>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="truncate font-medium">
-                {memberUser.displayUsername ?? memberUser.name}
-              </span>
-              {isRoot ? <Badge variant="default">Root</Badge> : null}
-              {isSelf ? <Badge variant="outline">You</Badge> : null}
-            </div>
-            <div className="truncate text-xs text-muted-foreground">
-              {memberUser.email}
-            </div>
-          </div>
-        </div>
-      </TableCell>
-      <TableCell>
-        <Badge variant={memberIsAdmin ? "secondary" : "outline"}>
-          {memberIsAdmin ? <ShieldCheckIcon /> : <UserCogIcon />}
-          {roleLabel(memberUser.role)}
-        </Badge>
-      </TableCell>
-      <TableCell className="hidden md:table-cell">
-        {storage ? (
-          <span
-            className={
-              overQuota
-                ? "text-xs text-destructive tabular-nums"
-                : "text-xs text-muted-foreground tabular-nums"
-            }
-          >
-            {formatBytes(storage.usedBytes)} / {formatBytes(storage.quotaBytes)}
-            {overQuota ? " (over quota)" : ""}
-          </span>
-        ) : (
-          <span className="text-xs text-muted-foreground">—</span>
-        )}
-      </TableCell>
-      <TableCell className="hidden sm:table-cell">
-        <Badge variant="outline">
-          <CircleCheckIcon />
-          Active
-        </Badge>
-      </TableCell>
-      <TableCell className="w-10 pr-4">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Actions for ${memberUser.name}`}
-              />
-            }
-          >
-            <MoreHorizontalIcon />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48">
-            {!isRoot ? (
-              <DropdownMenuItem
-                onClick={() => {
-                  if (memberIsAdmin) {
-                    onRoleChange(member, "user");
-                    return;
-                  }
-
-                  onConfirm({ action: "make-admin", user: member });
-                }}
-                disabled={isSelf}
-              >
-                <UserCogIcon />
-                Make {memberIsAdmin ? "user" : "admin"}
-              </DropdownMenuItem>
-            ) : null}
-            <DropdownMenuItem
-              onClick={() => onQuotaChange(member)}
-              disabled={!storage}
-            >
-              <HardDriveIcon />
-              Change storage quota
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onResetPassword(member)}>
-              <KeyRoundIcon />
-              Reset password
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => onConfirm({ action: "revoke", user: member })}
-              disabled={isSelf}
-            >
-              <UserMinusIcon />
-              Revoke sessions
-            </DropdownMenuItem>
-            {!isRoot ? (
-              <DropdownMenuItem
-                variant="destructive"
-                onClick={() => onConfirm({ action: "remove", user: member })}
-                disabled={isSelf}
-              >
-                <UserMinusIcon />
-                Remove access
-              </DropdownMenuItem>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </TableCell>
-    </TableRow>
-  );
-}
+type BulkUserAction = "revoke" | "remove";
 
 type UserManagementCardProps = {
   users: ManagedUser[];
@@ -248,6 +87,10 @@ type UserManagementCardProps = {
   onQuotaChange: (member: ManagedUser) => void;
   onResetPassword: (member: ManagedUser) => void;
   onConfirm: (action: ConfirmAction) => void;
+  onBulkConfirm: (
+    action: BulkUserAction,
+    users: ManagedUser[],
+  ) => Promise<void>;
 };
 
 function UserManagementCard({
@@ -262,70 +105,205 @@ function UserManagementCard({
   onQuotaChange,
   onResetPassword,
   onConfirm,
+  onBulkConfirm,
 }: UserManagementCardProps) {
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const [bulkAction, setBulkAction] = useState<{
+    action: BulkUserAction;
+    users: ManagedUser[];
+  } | null>(null);
+  const [bulkPending, setBulkPending] = useState(false);
+  const rows = useMemo<UserTableRow[]>(
+    () =>
+      users.map((member) => ({
+        member,
+        storage: storageByUser.get(member.id),
+        isSelf: member.id === currentUserId,
+        isRoot: member.id === rootUserId,
+      })),
+    [users, storageByUser, currentUserId, rootUserId],
+  );
+  const columns = useMemo(
+    () =>
+      createUserColumns({
+        onRoleChange,
+        onQuotaChange,
+        onResetPassword,
+        onConfirm,
+      }),
+    [onRoleChange, onQuotaChange, onResetPassword, onConfirm],
+  );
+  const table = useDataTable({
+    data: rows,
+    columns,
+    getRowId: (row) => row.member.id,
+    enableRowSelection: (row) => !row.original.isSelf && !row.original.isRoot,
+    state: { rowSelection, sorting },
+    onRowSelectionChange: setRowSelection,
+    onSortingChange: setSorting,
+  });
+
+  const selectedMembers = table
+    .getFilteredSelectedRowModel()
+    .rows.map((row) => row.original.member);
+  const searchQuery =
+    (table.getColumn("member")?.getFilterValue() as string | undefined) ?? "";
+  const filteredCount = table.getFilteredRowModel().rows.length;
+  const bulkCount = bulkAction?.users.length ?? 0;
+  const bulkIsRemove = bulkAction?.action === "remove";
+  const bulkName =
+    bulkAction?.users.length === 1 ? bulkAction.users[0].name : null;
+
+  async function confirmBulk() {
+    if (!bulkAction || bulkPending) return;
+
+    const current = bulkAction;
+
+    setBulkPending(true);
+
+    try {
+      await onBulkConfirm(current.action, current.users);
+    } finally {
+      setBulkPending(false);
+      setBulkAction(null);
+      setRowSelection({});
+    }
+  }
+
   return (
-    <Card>
-      <CardHeader className="border-b [.border-b]:pb-4">
-        <CardTitle>User management</CardTitle>
-        <CardDescription>People with access to this drive.</CardDescription>
-        <CardAction>
-          <Button size="sm" onClick={onCreate}>
-            <UserPlusIcon />
-            Create user
-          </Button>
-        </CardAction>
-      </CardHeader>
-      <CardContent className="px-0">
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead className="pl-4">Member</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead className="hidden md:table-cell">Storage</TableHead>
-              <TableHead className="hidden sm:table-cell">Status</TableHead>
-              <TableHead className="w-10 pr-4">
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {loading ? (
-              <TableRow>
-                <TableCell
-                  colSpan={5}
-                  className="h-16 pl-4 text-muted-foreground"
-                >
-                  Loading users...
-                </TableCell>
-              </TableRow>
-            ) : error ? (
-              <TableRow>
-                <TableCell
-                  colSpan={5}
-                  className="h-16 pl-4 text-muted-foreground"
-                >
-                  Failed to load users.
-                </TableCell>
-              </TableRow>
-            ) : (
-              users.map((member) => (
-                <MemberRow
-                  key={member.id}
-                  member={member}
-                  storage={storageByUser.get(member.id)}
-                  isSelf={member.id === currentUserId}
-                  isRoot={member.id === rootUserId}
-                  onRoleChange={onRoleChange}
-                  onQuotaChange={onQuotaChange}
-                  onResetPassword={onResetPassword}
-                  onConfirm={onConfirm}
-                />
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
+    <>
+      <Card>
+        <CardHeader className="border-b [.border-b]:pb-4">
+          <CardTitle>User management</CardTitle>
+          <CardDescription>People with access to this drive.</CardDescription>
+          <CardAction>
+            <Button size="sm" onClick={onCreate}>
+              <UserPlusIcon />
+              Create user
+            </Button>
+          </CardAction>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3 px-0">
+          <DataTableToolbar
+            table={table}
+            searchColumn="member"
+            searchPlaceholder="Search users"
+            toolbarEnd={
+              selectedMembers.length > 0 ? (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={bulkPending}
+                    onClick={() =>
+                      setBulkAction({
+                        action: "revoke",
+                        users: selectedMembers,
+                      })
+                    }
+                  >
+                    <KeyRoundIcon />
+                    Revoke sessions
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    disabled={bulkPending}
+                    onClick={() =>
+                      setBulkAction({
+                        action: "remove",
+                        users: selectedMembers,
+                      })
+                    }
+                  >
+                    <UserMinusIcon />
+                    Remove access
+                  </Button>
+                </>
+              ) : null
+            }
+          />
+          {filteredCount > 0 || rows.length === 0 ? (
+            <>
+              <DataTable
+                table={table}
+                rowClassName="h-12"
+                emptyRow={
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell
+                      colSpan={table.getVisibleLeafColumns().length}
+                      className="h-16 pl-4 text-muted-foreground"
+                    >
+                      {loading
+                        ? "Loading users..."
+                        : error
+                          ? "Failed to load users."
+                          : "No users yet."}
+                    </TableCell>
+                  </TableRow>
+                }
+              />
+              <DataTablePagination table={table} itemLabel="user" />
+            </>
+          ) : (
+            <DataTableNoResults
+              query={searchQuery}
+              onClear={() => table.getColumn("member")?.setFilterValue("")}
+              itemLabel="users"
+            />
+          )}
+        </CardContent>
+      </Card>
+
+      <AlertDialog
+        open={bulkAction !== null}
+        onOpenChange={(open) => {
+          if (!open && !bulkPending) setBulkAction(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {bulkIsRemove
+                ? bulkCount === 1
+                  ? "Remove access?"
+                  : `Remove ${bulkCount} users?`
+                : bulkCount === 1
+                  ? "Revoke sessions?"
+                  : `Revoke sessions for ${bulkCount} users?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {bulkIsRemove
+                ? bulkCount === 1
+                  ? `This permanently deletes ${bulkName}'s account, their sessions, and every file they uploaded. This cannot be undone.`
+                  : `This permanently deletes the ${bulkCount} selected users' accounts, their sessions, and every file they uploaded. This cannot be undone.`
+                : bulkCount === 1
+                  ? `All active sessions for ${bulkName} will be signed out.`
+                  : `All active sessions for the ${bulkCount} selected users will be signed out.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={bulkPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant={bulkIsRemove ? "destructive" : "default"}
+              disabled={bulkPending}
+              onClick={() => void confirmBulk()}
+            >
+              {bulkPending
+                ? bulkIsRemove
+                  ? "Removing…"
+                  : "Revoking…"
+                : bulkIsRemove
+                  ? bulkCount === 1
+                    ? "Remove access"
+                    : "Remove users"
+                  : "Revoke sessions"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
@@ -749,7 +727,10 @@ export function UserManagement() {
     },
   );
 
-  const storageByUser = new Map(storage.map((item) => [item.userId, item]));
+  const storageByUser = useMemo(
+    () => new Map(storage.map((item) => [item.userId, item])),
+    [storage],
+  );
 
   function refresh() {
     void mutate();
@@ -888,6 +869,60 @@ export function UserManagement() {
     await handleRemove(current.user);
   }
 
+  async function handleBulkConfirm(
+    action: BulkUserAction,
+    targets: ManagedUser[],
+  ) {
+    const results = await Promise.all(
+      targets.map(async (target) => {
+        const { error } =
+          action === "revoke"
+            ? await authClient.admin.revokeUserSessions({ userId: target.id })
+            : await authClient.admin.removeUser({ userId: target.id });
+
+        return { user: target, error };
+      }),
+    );
+    const succeeded = results.filter((result) => !result.error);
+    const failed = results.length - succeeded.length;
+
+    if (failed > 0) {
+      notifyError(
+        succeeded.length === 0
+          ? action === "revoke"
+            ? "Failed to revoke sessions"
+            : "Failed to remove users"
+          : `${succeeded.length} of ${targets.length} ${
+              action === "revoke" ? "sessions revoked" : "users removed"
+            }`,
+        TOAST_ID,
+      );
+    }
+
+    if (succeeded.length === 0) {
+      return;
+    }
+
+    if (action === "revoke") {
+      notifySuccess(
+        succeeded.length === 1
+          ? `Sessions revoked for ${succeeded[0].user.name}.`
+          : `Sessions revoked for ${succeeded.length} users.`,
+        TOAST_ID,
+      );
+      return;
+    }
+
+    notifySuccess(
+      succeeded.length === 1
+        ? `${succeeded[0].user.name} was removed.`
+        : `${succeeded.length} users were removed.`,
+      TOAST_ID,
+    );
+    refresh();
+    router.refresh();
+  }
+
   return (
     <>
       <UserManagementCard
@@ -902,6 +937,7 @@ export function UserManagement() {
         onQuotaChange={setQuotaUser}
         onResetPassword={setResetUser}
         onConfirm={setConfirmAction}
+        onBulkConfirm={handleBulkConfirm}
       />
 
       <CreateUserSheet

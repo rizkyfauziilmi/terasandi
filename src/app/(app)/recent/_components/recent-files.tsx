@@ -1,7 +1,20 @@
-import { ClockIcon } from "lucide-react";
-import Link from "next/link";
+"use client";
 
-import { FileTypeIcon } from "@/components/file-icon";
+import { ClockIcon, Trash2Icon } from "lucide-react";
+import { useState } from "react";
+import type { RowSelectionState, SortingState } from "@tanstack/react-table";
+
+import { trashFile } from "@/app/(app)/actions";
+import { MoveToTrashDialog } from "@/app/(app)/_components/move-to-trash-dialog";
+import {
+  DataTable,
+  DataTableEmptyState,
+  DataTableNoResults,
+  DataTablePagination,
+  DataTableToolbar,
+  useDataTable,
+} from "@/components/data-table";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -9,49 +22,78 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { FILE_DATE_FORMAT, type FileRecord } from "@/lib/files/record";
-
-function RecentFileRow({ file }: { file: FileRecord }) {
-  return (
-    <TableRow className="h-9">
-      <TableCell className="max-w-0 py-2 pl-4">
-        <div className="flex items-center gap-2">
-          <FileTypeIcon
-            mimeType={file.mimeType}
-            className="size-4 shrink-0 text-muted-foreground"
-          />
-          <Link
-            href={`/files/${file.id}/preview`}
-            className="truncate hover:underline"
-            title={file.name}
-          >
-            {file.name}
-          </Link>
-        </div>
-      </TableCell>
-      <TableCell className="text-muted-foreground">
-        {FILE_DATE_FORMAT.format(new Date(file.lastViewedAt ?? file.createdAt))}
-      </TableCell>
-    </TableRow>
-  );
-}
+import { FILE_TOAST_ID, type FileRecord } from "@/lib/files/record";
+import { notifyError, notifySuccess } from "@/lib/ui/notify";
+import { recentFileColumns } from "./recent-columns";
 
 export function RecentFiles({ files }: { files: FileRecord[] }) {
+  const [deleteTargets, setDeleteTargets] = useState<FileRecord[] | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const table = useDataTable({
+    data: files,
+    columns: recentFileColumns,
+    getRowId: (file) => file.id,
+    state: { rowSelection, sorting },
+    onRowSelectionChange: setRowSelection,
+    onSortingChange: setSorting,
+  });
+
+  const selectedFiles = table
+    .getFilteredSelectedRowModel()
+    .rows.map((row) => row.original);
+  const searchQuery =
+    (table.getColumn("name")?.getFilterValue() as string | undefined) ?? "";
+  const filteredCount = table.getFilteredRowModel().rows.length;
+
+  async function confirmDelete() {
+    if (!deleteTargets || isDeleting) return;
+
+    const targets = deleteTargets;
+
+    setIsDeleting(true);
+
+    const results = await Promise.all(
+      targets.map((target) =>
+        trashFile(target.id).catch(() => ({
+          error: "Could not move file to trash.",
+        })),
+      ),
+    );
+    const trashed = targets.filter((_, index) => !results[index].error);
+    const failed = targets.length - trashed.length;
+
+    setIsDeleting(false);
+    setDeleteTargets(null);
+    setRowSelection((current) => {
+      const next = { ...current };
+
+      for (const file of trashed) {
+        delete next[file.id];
+      }
+
+      return next;
+    });
+
+    if (failed > 0) {
+      notifyError(
+        trashed.length === 0
+          ? "No files were moved to trash."
+          : `${trashed.length} of ${targets.length} files moved to trash.`,
+        FILE_TOAST_ID,
+      );
+      return;
+    }
+
+    notifySuccess(
+      trashed.length === 1
+        ? "1 file moved to trash."
+        : `${trashed.length} files moved to trash.`,
+      FILE_TOAST_ID,
+    );
+  }
+
   return (
     <>
       <header className="flex flex-col gap-1">
@@ -71,36 +113,58 @@ export function RecentFiles({ files }: { files: FileRecord[] }) {
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="px-2">
+        <CardContent className="flex flex-col gap-3 px-2">
           {files.length === 0 ? (
-            <Empty className="border px-4 py-12">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <ClockIcon />
-                </EmptyMedia>
-                <EmptyTitle>No recent files yet</EmptyTitle>
-                <EmptyDescription>
-                  Upload a file or open one from My drive to see it here.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
+            <DataTableEmptyState
+              icon={<ClockIcon />}
+              title="No recent files yet"
+              description="Upload a file or open one from My drive to see it here."
+            />
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead className="pl-4">Name</TableHead>
-                  <TableHead>Last opened</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {files.map((file) => (
-                  <RecentFileRow key={file.id} file={file} />
-                ))}
-              </TableBody>
-            </Table>
+            <>
+              <DataTableToolbar
+                table={table}
+                searchColumn="name"
+                searchPlaceholder="Search recent files"
+                toolbarEnd={
+                  selectedFiles.length > 0 ? (
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      disabled={isDeleting}
+                      onClick={() => setDeleteTargets(selectedFiles)}
+                    >
+                      <Trash2Icon />
+                      Move to trash
+                    </Button>
+                  ) : null
+                }
+              />
+              {filteredCount > 0 ? (
+                <>
+                  <DataTable table={table} rowClassName="h-9" />
+                  <DataTablePagination table={table} itemLabel="file" />
+                </>
+              ) : (
+                <DataTableNoResults
+                  query={searchQuery}
+                  onClear={() => table.getColumn("name")?.setFilterValue("")}
+                  itemLabel="files"
+                />
+              )}
+            </>
           )}
         </CardContent>
       </Card>
+
+      <MoveToTrashDialog
+        targets={deleteTargets}
+        pending={isDeleting}
+        onOpenChange={(open) => {
+          if (!open && !isDeleting) setDeleteTargets(null);
+        }}
+        onConfirm={() => void confirmDelete()}
+      />
     </>
   );
 }
