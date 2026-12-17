@@ -1,15 +1,23 @@
 "use client";
 
-import { MoreHorizontalIcon, RotateCcwIcon, Trash2Icon } from "lucide-react";
-import { useState } from "react";
+import { RotateCcwIcon, Trash2Icon } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
 import { mutate } from "swr";
+import type { RowSelectionState, SortingState } from "@tanstack/react-table";
 
 import {
   deleteFileForever,
   emptyTrash,
   restoreFile,
 } from "@/app/(app)/actions";
-import { FileTypeIcon } from "@/components/file-icon";
+import {
+  DataTable,
+  DataTableEmptyState,
+  DataTableNoResults,
+  DataTablePagination,
+  DataTableToolbar,
+  useDataTable,
+} from "@/components/data-table";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,151 +37,169 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  FILE_DATE_FORMAT,
-  FILE_TOAST_ID,
-  type FileRecord,
-} from "@/lib/files/record";
+import { FILE_TOAST_ID, type FileRecord } from "@/lib/files/record";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
-
-function TrashFileRow({
-  file,
-  isBusy,
-  onRestore,
-  onDeleteForever,
-}: {
-  file: FileRecord;
-  isBusy: boolean;
-  onRestore: (file: FileRecord) => void;
-  onDeleteForever: (file: FileRecord) => void;
-}) {
-  return (
-    <TableRow className="h-9">
-      <TableCell className="max-w-0 py-2 pl-4">
-        <div className="flex items-center gap-2">
-          <FileTypeIcon
-            mimeType={file.mimeType}
-            className="size-4 shrink-0 text-muted-foreground"
-          />
-          <span className="truncate" title={file.name}>
-            {file.name}
-          </span>
-        </div>
-      </TableCell>
-      <TableCell className="text-muted-foreground">
-        {file.deletedAt
-          ? FILE_DATE_FORMAT.format(new Date(file.deletedAt))
-          : "—"}
-      </TableCell>
-      <TableCell className="w-10 pr-4">
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Actions for ${file.name}`}
-                disabled={isBusy}
-              />
-            }
-          >
-            <MoreHorizontalIcon />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem disabled={isBusy} onClick={() => onRestore(file)}>
-              <RotateCcwIcon />
-              Restore
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={isBusy}
-              onClick={() => onDeleteForever(file)}
-            >
-              <Trash2Icon />
-              Delete forever
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </TableCell>
-    </TableRow>
-  );
-}
+import { createTrashFileColumns } from "./trash-columns";
 
 export function TrashFiles({ files }: { files: FileRecord[] }) {
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<FileRecord | null>(null);
+  const [isBulkRestoring, setIsBulkRestoring] = useState(false);
+  const [deleteTargets, setDeleteTargets] = useState<FileRecord[] | null>(null);
   const [emptyOpen, setEmptyOpen] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const [sorting, setSorting] = useState<SortingState>([]);
 
-  async function handleRestore(file: FileRecord) {
-    if (busyId) return;
+  const removeFromSelection = useCallback((ids: string[]) => {
+    setRowSelection((current) => {
+      const next = { ...current };
 
-    setBusyId(file.id);
-
-    try {
-      const result = await restoreFile(file.id);
-
-      if (result.error) {
-        throw new Error(result.error);
+      for (const id of ids) {
+        delete next[id];
       }
 
-      notifySuccess("File restored.", FILE_TOAST_ID);
-    } catch (error) {
+      return next;
+    });
+  }, []);
+
+  const handleRestore = useCallback(
+    async (file: FileRecord) => {
+      if (busyId) return;
+
+      setBusyId(file.id);
+
+      try {
+        const result = await restoreFile(file.id);
+
+        if (result.error) {
+          throw new Error(result.error);
+        }
+
+        removeFromSelection([file.id]);
+        notifySuccess("File restored.", FILE_TOAST_ID);
+      } catch (error) {
+        notifyError(
+          error instanceof Error ? error.message : "Could not restore file.",
+          FILE_TOAST_ID,
+        );
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [busyId, removeFromSelection],
+  );
+
+  const handleDeleteForever = useCallback((file: FileRecord) => {
+    setDeleteTargets([file]);
+  }, []);
+
+  const columns = useMemo(
+    () =>
+      createTrashFileColumns({
+        busyId,
+        onRestore: handleRestore,
+        onDeleteForever: handleDeleteForever,
+      }),
+    [busyId, handleRestore, handleDeleteForever],
+  );
+
+  const table = useDataTable({
+    data: files,
+    columns,
+    getRowId: (file) => file.id,
+    state: { rowSelection, sorting },
+    onRowSelectionChange: setRowSelection,
+    onSortingChange: setSorting,
+  });
+
+  const selectedFiles = table
+    .getFilteredSelectedRowModel()
+    .rows.map((row) => row.original);
+  const searchQuery =
+    (table.getColumn("name")?.getFilterValue() as string | undefined) ?? "";
+  const filteredCount = table.getFilteredRowModel().rows.length;
+  const isBusy = isWorking || isBulkRestoring || busyId !== null;
+
+  async function handleRestoreSelected() {
+    const targets = selectedFiles;
+
+    if (!targets.length || isBusy) return;
+
+    setIsBulkRestoring(true);
+
+    const results = await Promise.all(
+      targets.map((target) =>
+        restoreFile(target.id).catch(() => ({
+          error: "Could not restore file.",
+        })),
+      ),
+    );
+    const restored = targets.filter((_, index) => !results[index].error);
+    const failed = targets.length - restored.length;
+
+    setIsBulkRestoring(false);
+    removeFromSelection(restored.map((file) => file.id));
+
+    if (failed > 0) {
       notifyError(
-        error instanceof Error ? error.message : "Could not restore file.",
+        restored.length === 0
+          ? "No files were restored."
+          : `${restored.length} of ${targets.length} files restored.`,
         FILE_TOAST_ID,
       );
-    } finally {
-      setBusyId(null);
+      return;
     }
+
+    notifySuccess(
+      restored.length === 1
+        ? "File restored."
+        : `${restored.length} files restored.`,
+      FILE_TOAST_ID,
+    );
   }
 
   async function confirmDeleteForever() {
-    if (!deleteTarget || isWorking) return;
+    if (!deleteTargets || isWorking) return;
+
+    const targets = deleteTargets;
 
     setIsWorking(true);
 
-    try {
-      const result = await deleteFileForever(deleteTarget.id);
+    const results = await Promise.all(
+      targets.map((target) =>
+        deleteFileForever(target.id).catch(() => ({
+          error: "Could not delete file forever.",
+        })),
+      ),
+    );
+    const deleted = targets.filter((_, index) => !results[index].error);
+    const failed = targets.length - deleted.length;
 
-      if (result.error) {
-        throw new Error(result.error);
-      }
+    setIsWorking(false);
 
+    if (deleted.length > 0) {
       void mutate("admin/storage", undefined, { revalidate: true });
-      setDeleteTarget(null);
-      notifySuccess("File deleted forever.", FILE_TOAST_ID);
-    } catch (error) {
+      removeFromSelection(deleted.map((file) => file.id));
+    }
+
+    setDeleteTargets(null);
+
+    if (failed > 0) {
       notifyError(
-        error instanceof Error
-          ? error.message
-          : "Could not delete file forever.",
+        deleted.length === 0
+          ? "No files were deleted."
+          : `${deleted.length} of ${targets.length} files deleted forever.`,
         FILE_TOAST_ID,
       );
-    } finally {
-      setIsWorking(false);
+      return;
     }
+
+    notifySuccess(
+      deleted.length === 1
+        ? "File deleted forever."
+        : `${deleted.length} files deleted forever.`,
+      FILE_TOAST_ID,
+    );
   }
 
   async function confirmEmpty() {
@@ -190,6 +216,7 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
 
       void mutate("admin/storage", undefined, { revalidate: true });
       setEmptyOpen(false);
+      setRowSelection({});
       notifySuccess("Trash emptied.", FILE_TOAST_ID);
     } catch (error) {
       notifyError(
@@ -200,6 +227,8 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
       setIsWorking(false);
     }
   }
+
+  const deleteCount = deleteTargets?.length ?? 0;
 
   return (
     <>
@@ -232,58 +261,78 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
           </CardAction>
         </CardHeader>
 
-        <CardContent className="px-2">
+        <CardContent className="flex flex-col gap-3 px-2">
           {files.length === 0 ? (
-            <Empty className="border px-4 py-12">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <Trash2Icon />
-                </EmptyMedia>
-                <EmptyTitle>Trash is empty</EmptyTitle>
-                <EmptyDescription>
-                  Files you remove from My drive show up here.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
+            <DataTableEmptyState
+              icon={<Trash2Icon />}
+              title="Trash is empty"
+              description="Files you remove from My drive show up here."
+            />
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead className="pl-4">Name</TableHead>
-                  <TableHead>Deleted</TableHead>
-                  <TableHead className="w-10 pr-4">
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {files.map((file) => (
-                  <TrashFileRow
-                    key={file.id}
-                    file={file}
-                    isBusy={busyId === file.id}
-                    onRestore={handleRestore}
-                    onDeleteForever={setDeleteTarget}
-                  />
-                ))}
-              </TableBody>
-            </Table>
+            <>
+              <DataTableToolbar
+                table={table}
+                searchColumn="name"
+                searchPlaceholder="Search trash"
+                toolbarEnd={
+                  selectedFiles.length > 0 ? (
+                    <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={isBusy}
+                        onClick={() => void handleRestoreSelected()}
+                      >
+                        <RotateCcwIcon />
+                        Restore
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        disabled={isBusy}
+                        onClick={() => setDeleteTargets(selectedFiles)}
+                      >
+                        <Trash2Icon />
+                        Delete forever
+                      </Button>
+                    </>
+                  ) : null
+                }
+              />
+              {filteredCount > 0 ? (
+                <>
+                  <DataTable table={table} rowClassName="h-9" />
+                  <DataTablePagination table={table} itemLabel="file" />
+                </>
+              ) : (
+                <DataTableNoResults
+                  query={searchQuery}
+                  onClear={() => table.getColumn("name")?.setFilterValue("")}
+                  itemLabel="files"
+                />
+              )}
+            </>
           )}
         </CardContent>
       </Card>
 
       <AlertDialog
-        open={deleteTarget !== null}
+        open={deleteTargets !== null}
         onOpenChange={(open) => {
-          if (!open && !isWorking) setDeleteTarget(null);
+          if (!open && !isWorking) setDeleteTargets(null);
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete forever?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {deleteCount === 1
+                ? "Delete forever?"
+                : `Delete ${deleteCount} files forever?`}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              “{deleteTarget?.name}” will be permanently deleted. This cannot be
-              undone.
+              {deleteCount === 1
+                ? `“${deleteTargets?.[0].name}” will be permanently deleted. This cannot be undone.`
+                : `The ${deleteCount} selected files will be permanently deleted. This cannot be undone.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -293,7 +342,11 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
               disabled={isWorking}
               onClick={confirmDeleteForever}
             >
-              {isWorking ? "Deleting…" : "Delete forever"}
+              {isWorking
+                ? "Deleting…"
+                : deleteCount === 1
+                  ? "Delete forever"
+                  : `Delete ${deleteCount} files forever`}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -1,11 +1,18 @@
 "use client";
 
-import { StarIcon } from "lucide-react";
-import Link from "next/link";
+import { StarIcon, StarOffIcon } from "lucide-react";
 import { useState } from "react";
+import type { RowSelectionState, SortingState } from "@tanstack/react-table";
 
 import { setStarred } from "@/app/(app)/actions";
-import { FileTypeIcon } from "@/components/file-icon";
+import {
+  DataTable,
+  DataTableEmptyState,
+  DataTableNoResults,
+  DataTablePagination,
+  DataTableToolbar,
+  useDataTable,
+} from "@/components/data-table";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -14,94 +21,76 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
-  FILE_DATE_FORMAT,
-  FILE_TOAST_ID,
-  type FileRecord,
-} from "@/lib/files/record";
+import { FILE_TOAST_ID, type FileRecord } from "@/lib/files/record";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
-
-function StarredFileRow({ file }: { file: FileRecord }) {
-  const [isUpdating, setIsUpdating] = useState(false);
-
-  async function handleUnstar() {
-    if (isUpdating) return;
-
-    setIsUpdating(true);
-
-    try {
-      const result = await setStarred(file.id, false);
-
-      if (result.error) {
-        throw new Error(result.error);
-      }
-
-      notifySuccess("Removed from starred.", FILE_TOAST_ID);
-    } catch (error) {
-      notifyError(
-        error instanceof Error
-          ? error.message
-          : "Could not remove from starred.",
-        FILE_TOAST_ID,
-      );
-    } finally {
-      setIsUpdating(false);
-    }
-  }
-
-  return (
-    <TableRow className="h-9">
-      <TableCell className="max-w-0 py-2 pl-4">
-        <div className="flex items-center gap-2">
-          <FileTypeIcon
-            mimeType={file.mimeType}
-            className="size-4 shrink-0 text-muted-foreground"
-          />
-          <Link
-            href={`/files/${file.id}/preview`}
-            className="truncate hover:underline"
-            title={file.name}
-          >
-            {file.name}
-          </Link>
-        </div>
-      </TableCell>
-      <TableCell className="text-muted-foreground">
-        {FILE_DATE_FORMAT.format(new Date(file.updatedAt))}
-      </TableCell>
-      <TableCell className="w-10 pr-4">
-        <div className="flex items-center justify-end">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`Remove ${file.name} from starred`}
-            disabled={isUpdating}
-            onClick={handleUnstar}
-          >
-            <StarIcon className="fill-current" />
-          </Button>
-        </div>
-      </TableCell>
-    </TableRow>
-  );
-}
+import { starredFileColumns } from "./starred-columns";
 
 export function StarredFiles({ files }: { files: FileRecord[] }) {
+  const [isRemoving, setIsRemoving] = useState(false);
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const table = useDataTable({
+    data: files,
+    columns: starredFileColumns,
+    getRowId: (file) => file.id,
+    state: { rowSelection, sorting },
+    onRowSelectionChange: setRowSelection,
+    onSortingChange: setSorting,
+  });
+
+  const selectedFiles = table
+    .getFilteredSelectedRowModel()
+    .rows.map((row) => row.original);
+  const searchQuery =
+    (table.getColumn("name")?.getFilterValue() as string | undefined) ?? "";
+  const filteredCount = table.getFilteredRowModel().rows.length;
+
+  async function handleRemoveSelected() {
+    const targets = selectedFiles;
+
+    if (!targets.length || isRemoving) return;
+
+    setIsRemoving(true);
+
+    const results = await Promise.all(
+      targets.map((target) =>
+        setStarred(target.id, false).catch(() => ({
+          error: "Could not remove from starred.",
+        })),
+      ),
+    );
+    const removed = targets.filter((_, index) => !results[index].error);
+    const failed = targets.length - removed.length;
+
+    setIsRemoving(false);
+    setRowSelection((current) => {
+      const next = { ...current };
+
+      for (const file of removed) {
+        delete next[file.id];
+      }
+
+      return next;
+    });
+
+    if (failed > 0) {
+      notifyError(
+        removed.length === 0
+          ? "No files were removed from starred."
+          : `${removed.length} of ${targets.length} files removed from starred.`,
+        FILE_TOAST_ID,
+      );
+      return;
+    }
+
+    notifySuccess(
+      removed.length === 1
+        ? "Removed from starred."
+        : `${removed.length} files removed from starred.`,
+      FILE_TOAST_ID,
+    );
+  }
+
   return (
     <>
       <header className="flex flex-col gap-1">
@@ -121,36 +110,46 @@ export function StarredFiles({ files }: { files: FileRecord[] }) {
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="px-2">
+        <CardContent className="flex flex-col gap-3 px-2">
           {files.length === 0 ? (
-            <Empty className="border px-4 py-12">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <StarIcon />
-                </EmptyMedia>
-                <EmptyTitle>No starred files yet</EmptyTitle>
-                <EmptyDescription>
-                  Open a file&apos;s menu in My drive and choose Add to starred.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
+            <DataTableEmptyState
+              icon={<StarIcon />}
+              title="No starred files yet"
+              description="Open a file's menu in My drive and choose Add to starred."
+            />
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead className="pl-4">Name</TableHead>
-                  <TableHead>Modified</TableHead>
-                  <TableHead className="w-10 pr-4">
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {files.map((file) => (
-                  <StarredFileRow key={file.id} file={file} />
-                ))}
-              </TableBody>
-            </Table>
+            <>
+              <DataTableToolbar
+                table={table}
+                searchColumn="name"
+                searchPlaceholder="Search starred files"
+                toolbarEnd={
+                  selectedFiles.length > 0 ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={isRemoving}
+                      onClick={() => void handleRemoveSelected()}
+                    >
+                      <StarOffIcon />
+                      Remove from starred
+                    </Button>
+                  ) : null
+                }
+              />
+              {filteredCount > 0 ? (
+                <>
+                  <DataTable table={table} rowClassName="h-9" />
+                  <DataTablePagination table={table} itemLabel="file" />
+                </>
+              ) : (
+                <DataTableNoResults
+                  query={searchQuery}
+                  onClear={() => table.getColumn("name")?.setFilterValue("")}
+                  itemLabel="files"
+                />
+              )}
+            </>
           )}
         </CardContent>
       </Card>
