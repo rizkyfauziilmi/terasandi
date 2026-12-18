@@ -15,9 +15,10 @@ S3-compatible storage, and keeps account management in your hands.
 - **Previews** — image, video, audio, PDF, and text files open in the browser.
 - **Private accounts** — email or username sign-in; public sign-up is disabled.
 - **First-run onboarding** — the first account becomes the root admin.
-- **User management** — admins create users, change roles, revoke sessions,
-  remove access, and adjust storage quotas from the Dashboard. The root admin
-  cannot be demoted or removed.
+- **User management** — admins create users, change roles, ban or unban,
+  impersonate, inspect per-user sessions with details and revoke them, remove
+  access, and adjust storage quotas from the Dashboard. The root admin cannot
+  be demoted, banned, impersonated, or removed.
 - **Storage settings** — admins set the maximum upload size, total server storage
   capacity, and default storage quota for new users from Settings, without
   editing `.env`.

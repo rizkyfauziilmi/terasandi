@@ -1,0 +1,55 @@
+import type { Metadata } from "next";
+import { UsersIcon } from "lucide-react";
+import { redirect } from "next/navigation";
+import { Suspense } from "react";
+
+import { PageHeader } from "@/components/page-header";
+import { Skeleton } from "@/components/ui/skeleton";
+import { isAdmin } from "@/lib/auth/is-admin";
+import { requireUser } from "@/lib/auth/session";
+import { UserManagement } from "../_components/user-management";
+
+export const metadata: Metadata = {
+  title: "Users · Terasandi",
+};
+
+async function UsersContent() {
+  const user = await requireUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  if (!isAdmin(user.role)) {
+    redirect("/");
+  }
+
+  return (
+    <>
+      <PageHeader
+        icon={UsersIcon}
+        title="Users"
+        description="Create, manage, and review access for every account."
+      />
+
+      <UserManagement />
+    </>
+  );
+}
+
+function UsersSkeleton() {
+  return (
+    <>
+      <Skeleton className="h-11 w-48 rounded-xl" />
+      <Skeleton className="h-72 rounded-xl" />
+    </>
+  );
+}
+
+export default function UsersPage() {
+  return (
+    <Suspense fallback={<UsersSkeleton />}>
+      <UsersContent />
+    </Suspense>
+  );
+}

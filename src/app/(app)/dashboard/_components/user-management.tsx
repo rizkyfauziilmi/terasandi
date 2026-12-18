@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
-  KeyRoundIcon,
+  BanIcon,
   TriangleAlertIcon,
   UserMinusIcon,
   UserPlusIcon,
@@ -58,6 +58,14 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Sheet,
   SheetContent,
   SheetDescription,
@@ -66,7 +74,9 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { TableCell, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import { getUserStorage, updateUserQuota } from "../actions";
+import { BAN_DURATION_OPTIONS, banSchema, type BanValues } from "./ban-schema";
 import { quotaSchema, type QuotaValues } from "./quota-schema";
 import { createUserColumns, type UserTableRow } from "./user-columns";
 import {
@@ -79,8 +89,6 @@ import type { ConfirmAction, ManagedUser, UserRole } from "./user-types";
 
 const TOAST_ID = "dashboard-users";
 
-type BulkUserAction = "revoke" | "remove";
-
 type UserManagementCardProps = {
   users: ManagedUser[];
   storageByUser: Map<string, UserStorageSummary>;
@@ -92,11 +100,10 @@ type UserManagementCardProps = {
   onRoleChange: (member: ManagedUser, role: UserRole) => void;
   onQuotaChange: (member: ManagedUser) => void;
   onResetPassword: (member: ManagedUser) => void;
+  onBan: (member: ManagedUser) => void;
+  onImpersonate: (member: ManagedUser) => void;
   onConfirm: (action: ConfirmAction) => void;
-  onBulkConfirm: (
-    action: BulkUserAction,
-    users: ManagedUser[],
-  ) => Promise<void>;
+  onBulkConfirm: (users: ManagedUser[]) => Promise<void>;
 };
 
 function UserManagementCard({
@@ -110,15 +117,14 @@ function UserManagementCard({
   onRoleChange,
   onQuotaChange,
   onResetPassword,
+  onBan,
+  onImpersonate,
   onConfirm,
   onBulkConfirm,
 }: UserManagementCardProps) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
-  const [bulkAction, setBulkAction] = useState<{
-    action: BulkUserAction;
-    users: ManagedUser[];
-  } | null>(null);
+  const [bulkUsers, setBulkUsers] = useState<ManagedUser[] | null>(null);
   const [bulkPending, setBulkPending] = useState(false);
   const rows = useMemo<UserTableRow[]>(
     () =>
@@ -136,9 +142,18 @@ function UserManagementCard({
         onRoleChange,
         onQuotaChange,
         onResetPassword,
+        onBan,
+        onImpersonate,
         onConfirm,
       }),
-    [onRoleChange, onQuotaChange, onResetPassword, onConfirm],
+    [
+      onRoleChange,
+      onQuotaChange,
+      onResetPassword,
+      onBan,
+      onImpersonate,
+      onConfirm,
+    ],
   );
   const table = useDataTable({
     data: rows,
@@ -156,23 +171,21 @@ function UserManagementCard({
   const searchQuery =
     (table.getColumn("member")?.getFilterValue() as string | undefined) ?? "";
   const filteredCount = table.getFilteredRowModel().rows.length;
-  const bulkCount = bulkAction?.users.length ?? 0;
-  const bulkIsRemove = bulkAction?.action === "remove";
-  const bulkName =
-    bulkAction?.users.length === 1 ? bulkAction.users[0].name : null;
+  const bulkCount = bulkUsers?.length ?? 0;
+  const bulkName = bulkUsers?.length === 1 ? bulkUsers[0].name : null;
 
   async function confirmBulk() {
-    if (!bulkAction || bulkPending) return;
+    if (!bulkUsers || bulkPending) return;
 
-    const current = bulkAction;
+    const current = bulkUsers;
 
     setBulkPending(true);
 
     try {
-      await onBulkConfirm(current.action, current.users);
+      await onBulkConfirm(current);
     } finally {
       setBulkPending(false);
-      setBulkAction(null);
+      setBulkUsers(null);
       setRowSelection({});
     }
   }
@@ -197,36 +210,15 @@ function UserManagementCard({
             searchPlaceholder="Search users"
             toolbarEnd={
               selectedMembers.length > 0 ? (
-                <>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={bulkPending}
-                    onClick={() =>
-                      setBulkAction({
-                        action: "revoke",
-                        users: selectedMembers,
-                      })
-                    }
-                  >
-                    <KeyRoundIcon />
-                    Revoke sessions
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    disabled={bulkPending}
-                    onClick={() =>
-                      setBulkAction({
-                        action: "remove",
-                        users: selectedMembers,
-                      })
-                    }
-                  >
-                    <UserMinusIcon />
-                    Remove access
-                  </Button>
-                </>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  disabled={bulkPending}
+                  onClick={() => setBulkUsers(selectedMembers)}
+                >
+                  <UserMinusIcon />
+                  Remove access
+                </Button>
               ) : null
             }
           />
@@ -263,48 +255,36 @@ function UserManagementCard({
       </Card>
 
       <AlertDialog
-        open={bulkAction !== null}
+        open={bulkUsers !== null}
         onOpenChange={(open) => {
-          if (!open && !bulkPending) setBulkAction(null);
+          if (!open && !bulkPending) setBulkUsers(null);
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {bulkIsRemove
-                ? bulkCount === 1
-                  ? "Remove access?"
-                  : `Remove ${bulkCount} users?`
-                : bulkCount === 1
-                  ? "Revoke sessions?"
-                  : `Revoke sessions for ${bulkCount} users?`}
+              {bulkCount === 1
+                ? "Remove access?"
+                : `Remove ${bulkCount} users?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {bulkIsRemove
-                ? bulkCount === 1
-                  ? `This permanently deletes ${bulkName}'s account, their sessions, and every file they uploaded. This cannot be undone.`
-                  : `This permanently deletes the ${bulkCount} selected users' accounts, their sessions, and every file they uploaded. This cannot be undone.`
-                : bulkCount === 1
-                  ? `All active sessions for ${bulkName} will be signed out.`
-                  : `All active sessions for the ${bulkCount} selected users will be signed out.`}
+              {bulkCount === 1
+                ? `This permanently deletes ${bulkName}'s account, their sessions, and every file they uploaded. This cannot be undone.`
+                : `This permanently deletes the ${bulkCount} selected users' accounts, their sessions, and every file they uploaded. This cannot be undone.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={bulkPending}>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              variant={bulkIsRemove ? "destructive" : "default"}
+              variant="destructive"
               disabled={bulkPending}
               onClick={() => void confirmBulk()}
             >
               {bulkPending
-                ? bulkIsRemove
-                  ? "Removing…"
-                  : "Revoking…"
-                : bulkIsRemove
-                  ? bulkCount === 1
-                    ? "Remove access"
-                    : "Remove users"
-                  : "Revoke sessions"}
+                ? "Removing…"
+                : bulkCount === 1
+                  ? "Remove access"
+                  : "Remove users"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -621,6 +601,119 @@ function QuotaSheet({
   );
 }
 
+type BanSheetProps = {
+  user: ManagedUser | null;
+  pending: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSubmit: (values: BanValues) => void;
+};
+
+function BanSheet({ user, pending, onOpenChange, onSubmit }: BanSheetProps) {
+  const form = useForm<BanValues>({
+    resolver: zodResolver(banSchema),
+    defaultValues: { reason: "", duration: "permanent" },
+  });
+
+  useEffect(() => {
+    form.reset({ reason: "", duration: "permanent" });
+  }, [user, form]);
+
+  return (
+    <Sheet
+      open={user !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          onOpenChange(false);
+        }
+      }}
+    >
+      <SheetContent side="right">
+        <SheetHeader>
+          <SheetTitle>Ban user</SheetTitle>
+          <SheetDescription>
+            {user?.name} will be signed out everywhere and blocked from signing
+            in until unbanned.
+          </SheetDescription>
+        </SheetHeader>
+        <form
+          onSubmit={form.handleSubmit(onSubmit)}
+          className="flex flex-1 flex-col justify-between gap-6 px-4"
+        >
+          <FieldGroup>
+            <Controller
+              name="reason"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="ban-reason">Reason</FieldLabel>
+                  <Textarea
+                    {...field}
+                    id="ban-reason"
+                    placeholder="Optional note for the ban"
+                    aria-invalid={fieldState.invalid}
+                  />
+                  {fieldState.invalid && (
+                    <FieldError errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
+            <Controller
+              name="duration"
+              control={form.control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel htmlFor="ban-duration">Duration</FieldLabel>
+                  <Select
+                    value={field.value}
+                    onValueChange={(value) => {
+                      if (value) {
+                        field.onChange(value);
+                      }
+                    }}
+                  >
+                    <SelectTrigger
+                      id="ban-duration"
+                      className="w-full"
+                      aria-invalid={fieldState.invalid}
+                    >
+                      <SelectValue>
+                        {(value: string) =>
+                          BAN_DURATION_OPTIONS.find(
+                            (option) => option.value === value,
+                          )?.label ?? "Permanent"
+                        }
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent align="start">
+                      <SelectGroup>
+                        {BAN_DURATION_OPTIONS.map((option) => (
+                          <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                  {fieldState.invalid && (
+                    <FieldError errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
+          </FieldGroup>
+          <SheetFooter>
+            <Button type="submit" variant="destructive" disabled={pending}>
+              <BanIcon />
+              {pending ? "Banning..." : "Ban user"}
+            </Button>
+          </SheetFooter>
+        </form>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
 type ConfirmActionDialogProps = {
   action: ConfirmAction | null;
   onOpenChange: (open: boolean) => void;
@@ -637,19 +730,19 @@ function ConfirmActionDialog({
       ? "Remove access?"
       : action?.action === "make-admin"
         ? "Make admin?"
-        : "Revoke sessions?";
+        : "Unban user?";
   const description =
     action?.action === "remove"
       ? `This permanently deletes ${action.user.name}'s account, their sessions, and every file they uploaded. This cannot be undone.`
       : action?.action === "make-admin"
         ? `${action.user.name} will get full admin access.`
-        : `All active sessions for ${action?.user.name} will be signed out.`;
+        : `${action?.user.name} will be able to sign in again.`;
   const label =
     action?.action === "remove"
       ? "Remove access"
       : action?.action === "make-admin"
         ? "Make admin"
-        : "Revoke sessions";
+        : "Unban user";
 
   return (
     <AlertDialog
@@ -688,6 +781,7 @@ export function UserManagement() {
   const [createOpen, setCreateOpen] = useState(false);
   const [resetUser, setResetUser] = useState<ManagedUser | null>(null);
   const [quotaUser, setQuotaUser] = useState<ManagedUser | null>(null);
+  const [banUser, setBanUser] = useState<ManagedUser | null>(null);
   const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(
     null,
   );
@@ -828,17 +922,58 @@ export function UserManagement() {
     refresh();
   }
 
-  async function handleRevokeSessions(user: ManagedUser) {
-    const { error } = await authClient.admin.revokeUserSessions({
+  async function handleBan(values: BanValues) {
+    if (!banUser) {
+      return;
+    }
+
+    const banExpiresIn =
+      values.duration === "permanent" ? undefined : Number(values.duration);
+    const banReason = values.reason.trim() || undefined;
+
+    setPending(true);
+    const { error } = await authClient.admin.banUser({
+      userId: banUser.id,
+      banReason,
+      banExpiresIn,
+    });
+    setPending(false);
+
+    if (error) {
+      notifyError(error.message ?? "Failed to ban user", TOAST_ID);
+      return;
+    }
+
+    notifySuccess(`${banUser.name} was banned.`, TOAST_ID);
+    setBanUser(null);
+    refresh();
+  }
+
+  async function handleUnban(user: ManagedUser) {
+    const { error } = await authClient.admin.unbanUser({ userId: user.id });
+
+    if (error) {
+      notifyError(error.message ?? "Failed to unban user", TOAST_ID);
+      return;
+    }
+
+    notifySuccess(`${user.name} was unbanned.`, TOAST_ID);
+    refresh();
+  }
+
+  async function handleImpersonate(user: ManagedUser) {
+    const { error } = await authClient.admin.impersonateUser({
       userId: user.id,
     });
 
     if (error) {
-      notifyError(error.message ?? "Failed to revoke sessions", TOAST_ID);
+      notifyError(error.message ?? "Failed to impersonate user", TOAST_ID);
       return;
     }
 
-    notifySuccess(`Sessions revoked for ${user.name}.`, TOAST_ID);
+    notifySuccess(`Impersonating ${user.name}.`, TOAST_ID);
+    router.replace("/");
+    router.refresh();
   }
 
   async function handleRemove(user: ManagedUser) {
@@ -863,29 +998,25 @@ export function UserManagement() {
 
     setConfirmAction(null);
 
-    if (current.action === "revoke") {
-      await handleRevokeSessions(current.user);
+    if (current.action === "make-admin") {
+      await handleRoleChange(current.user, "admin");
       return;
     }
 
-    if (current.action === "make-admin") {
-      await handleRoleChange(current.user, "admin");
+    if (current.action === "unban") {
+      await handleUnban(current.user);
       return;
     }
 
     await handleRemove(current.user);
   }
 
-  async function handleBulkConfirm(
-    action: BulkUserAction,
-    targets: ManagedUser[],
-  ) {
+  async function handleBulkConfirm(targets: ManagedUser[]) {
     const results = await Promise.all(
       targets.map(async (target) => {
-        const { error } =
-          action === "revoke"
-            ? await authClient.admin.revokeUserSessions({ userId: target.id })
-            : await authClient.admin.removeUser({ userId: target.id });
+        const { error } = await authClient.admin.removeUser({
+          userId: target.id,
+        });
 
         return { user: target, error };
       }),
@@ -896,27 +1027,13 @@ export function UserManagement() {
     if (failed > 0) {
       notifyError(
         succeeded.length === 0
-          ? action === "revoke"
-            ? "Failed to revoke sessions"
-            : "Failed to remove users"
-          : `${succeeded.length} of ${targets.length} ${
-              action === "revoke" ? "sessions revoked" : "users removed"
-            }`,
+          ? "Failed to remove users"
+          : `${succeeded.length} of ${targets.length} users removed`,
         TOAST_ID,
       );
     }
 
     if (succeeded.length === 0) {
-      return;
-    }
-
-    if (action === "revoke") {
-      notifySuccess(
-        succeeded.length === 1
-          ? `Sessions revoked for ${succeeded[0].user.name}.`
-          : `Sessions revoked for ${succeeded.length} users.`,
-        TOAST_ID,
-      );
       return;
     }
 
@@ -943,6 +1060,8 @@ export function UserManagement() {
         onRoleChange={handleRoleChange}
         onQuotaChange={setQuotaUser}
         onResetPassword={setResetUser}
+        onBan={setBanUser}
+        onImpersonate={handleImpersonate}
         onConfirm={setConfirmAction}
         onBulkConfirm={handleBulkConfirm}
       />
@@ -975,6 +1094,17 @@ export function UserManagement() {
           }
         }}
         onSubmit={handleResetPassword}
+      />
+
+      <BanSheet
+        user={banUser}
+        pending={pending}
+        onOpenChange={(open) => {
+          if (!open) {
+            setBanUser(null);
+          }
+        }}
+        onSubmit={handleBan}
       />
 
       <ConfirmActionDialog

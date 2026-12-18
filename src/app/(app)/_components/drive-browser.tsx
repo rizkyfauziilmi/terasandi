@@ -1,7 +1,12 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { FolderPlusIcon, Trash2Icon, UploadIcon } from "lucide-react";
+import {
+  FolderOpenIcon,
+  FolderPlusIcon,
+  Trash2Icon,
+  UploadIcon,
+} from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import type {
@@ -18,6 +23,7 @@ import {
   DataTableToolbar,
   useDataTable,
 } from "@/components/data-table";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -56,20 +62,17 @@ function notifyNotConnected(action: string) {
 
 function DriveHeader({ onUpload }: { onUpload: () => void }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="font-heading text-2xl leading-snug font-semibold">
-          My drive
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Drag files anywhere on this page to upload, or use Upload.
-        </p>
-      </div>
-      <Button onClick={onUpload} aria-label="Upload files">
-        <UploadIcon data-icon="inline-start" />
-        Upload
-      </Button>
-    </header>
+    <PageHeader
+      icon={FolderOpenIcon}
+      title="My drive"
+      description="Drag files anywhere on this page to upload, or use Upload."
+      actions={
+        <Button onClick={onUpload} aria-label="Upload files">
+          <UploadIcon data-icon="inline-start" />
+          Upload
+        </Button>
+      }
+    />
   );
 }
 

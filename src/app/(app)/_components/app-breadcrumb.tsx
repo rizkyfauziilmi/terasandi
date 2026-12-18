@@ -15,13 +15,19 @@ import {
 
 const ROUTE_LABELS: Record<string, string> = {
   dashboard: "Dashboard",
+  users: "Users",
   settings: "Settings",
 };
 
-function formatSegment(segment: string) {
+function formatSegment(segments: string[], index: number) {
+  const segment = segments[index];
   const label = ROUTE_LABELS[segment];
 
   if (label) return label;
+
+  if (index > 0 && segments[index - 1] === "users") {
+    return "User";
+  }
 
   return decodeURIComponent(segment)
     .replace(/-/g, " ")
@@ -46,7 +52,7 @@ export function AppBreadcrumb() {
         { href: "/", label: "My drive", isLast: segments.length === 0 },
         ...segments.map((segment, index) => ({
           href: `/${segments.slice(0, index + 1).join("/")}`,
-          label: formatSegment(segment),
+          label: formatSegment(segments, index),
           isLast: index === segments.length - 1,
         })),
       ];

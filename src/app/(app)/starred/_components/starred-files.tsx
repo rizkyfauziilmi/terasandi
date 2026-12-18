@@ -13,6 +13,7 @@ import {
   DataTableToolbar,
   useDataTable,
 } from "@/components/data-table";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -93,14 +94,11 @@ export function StarredFiles({ files }: { files: FileRecord[] }) {
 
   return (
     <>
-      <header className="flex flex-col gap-1">
-        <h1 className="font-heading text-2xl leading-snug font-semibold">
-          Starred
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Files you starred from My drive. Unstar one to remove it here.
-        </p>
-      </header>
+      <PageHeader
+        icon={StarIcon}
+        title="Starred"
+        description="Files you starred from My drive. Unstar one to remove it here."
+      />
 
       <Card>
         <CardHeader className="border-b [.border-b]:pb-4">

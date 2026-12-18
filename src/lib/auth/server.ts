@@ -14,13 +14,15 @@ import { getStoredAppSettings } from "@/lib/settings/app-settings";
 type AdminGuardBody = {
   userId?: string;
   role?: unknown;
-  data?: { role?: unknown };
+  data?: { role?: unknown; banned?: unknown };
 };
 
 const ROOT_GUARDED_PATHS = new Set([
   "/admin/remove-user",
   "/admin/set-role",
   "/admin/update-user",
+  "/admin/ban-user",
+  "/admin/impersonate-user",
 ]);
 
 function roleIncludesAdmin(role: unknown) {
@@ -114,6 +116,18 @@ export const auth = betterAuth({
         });
       }
 
+      if (ctx.path === "/admin/ban-user") {
+        throw new APIError("BAD_REQUEST", {
+          message: "The root admin cannot be banned.",
+        });
+      }
+
+      if (ctx.path === "/admin/impersonate-user") {
+        throw new APIError("BAD_REQUEST", {
+          message: "The root admin cannot be impersonated.",
+        });
+      }
+
       if (ctx.path === "/admin/set-role" && !roleIncludesAdmin(body.role)) {
         throw new APIError("BAD_REQUEST", {
           message: "The root admin cannot be downgraded.",
@@ -128,6 +142,16 @@ export const auth = betterAuth({
       ) {
         throw new APIError("BAD_REQUEST", {
           message: "The root admin cannot be downgraded.",
+        });
+      }
+
+      if (
+        ctx.path === "/admin/update-user" &&
+        body.data &&
+        body.data.banned === true
+      ) {
+        throw new APIError("BAD_REQUEST", {
+          message: "The root admin cannot be banned.",
         });
       }
     }),
