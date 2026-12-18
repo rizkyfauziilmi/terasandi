@@ -170,9 +170,11 @@ function RenameFileDialog({
 export function DriveBrowser({
   files: allFiles,
   maxFileSizeBytes,
+  uploadConcurrency,
 }: {
   files: FileRecord[];
   maxFileSizeBytes: number;
+  uploadConcurrency: number;
 }) {
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -393,6 +395,7 @@ export function DriveBrowser({
         open={uploadOpen}
         onOpenChange={handleUploadOpenChange}
         maxFileSizeBytes={maxFileSizeBytes}
+        uploadConcurrency={uploadConcurrency}
         initialFiles={droppedFiles}
       />
 

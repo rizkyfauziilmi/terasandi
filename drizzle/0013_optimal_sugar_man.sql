@@ -1,0 +1,1 @@
+ALTER TABLE "user" ADD COLUMN "upload_concurrency" integer DEFAULT 4 NOT NULL;

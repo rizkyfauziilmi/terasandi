@@ -92,6 +92,13 @@
       "when": 1797388598472,
       "tag": "0012_narrow_wonder_man",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797600386267,
+      "tag": "0013_optimal_sugar_man",
+      "breakpoints": true
     }
   ]
 }

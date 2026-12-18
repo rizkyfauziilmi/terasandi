@@ -76,6 +76,11 @@ export const auth = betterAuth({
         required: false,
         input: false,
       },
+      uploadConcurrency: {
+        type: "number",
+        required: false,
+        input: false,
+      },
     },
   },
   emailAndPassword: {

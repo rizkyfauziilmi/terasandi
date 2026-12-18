@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { requireUser } from "@/lib/auth/session";
 import { listFiles } from "@/lib/queries/file";
 import { getStoredAppSettings } from "@/lib/settings/app-settings";
+import { getUserUploadConcurrency } from "@/lib/settings/user-settings";
 
 import {
   DriveBrowser,
@@ -22,12 +23,19 @@ async function DriveFiles() {
     redirect("/login");
   }
 
-  const [files, { maxUploadSizeBytes }] = await Promise.all([
+  const [files, { maxUploadSizeBytes }, uploadConcurrency] = await Promise.all([
     listFiles(user.id),
     getStoredAppSettings(),
+    getUserUploadConcurrency(user.id),
   ]);
 
-  return <DriveBrowser files={files} maxFileSizeBytes={maxUploadSizeBytes} />;
+  return (
+    <DriveBrowser
+      files={files}
+      maxFileSizeBytes={maxUploadSizeBytes}
+      uploadConcurrency={uploadConcurrency}
+    />
+  );
 }
 
 export default function Home() {

@@ -65,6 +65,7 @@ type UploadDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   maxFileSizeBytes: number;
+  uploadConcurrency: number;
   initialFiles?: File[];
 };
 
@@ -108,7 +109,6 @@ type AcceptedUpload = {
   fields: Record<string, string>;
 };
 
-const UPLOAD_CONCURRENCY = 4;
 const UPLOAD_TOAST_ID = "upload-dialog";
 
 function isUploadable(item: PendingFile) {
@@ -236,6 +236,7 @@ export function UploadDialog({
   open,
   onOpenChange,
   maxFileSizeBytes,
+  uploadConcurrency,
   initialFiles,
 }: UploadDialogProps) {
   const [pending, setPending] = useState<PendingFile[]>([]);
@@ -381,7 +382,7 @@ export function UploadDialog({
 
         return { item, postError };
       },
-      { concurrency: UPLOAD_CONCURRENCY },
+      { concurrency: uploadConcurrency },
     );
 
     const failedPostIds: string[] = [];

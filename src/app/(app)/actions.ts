@@ -24,6 +24,7 @@ import {
 } from "@/lib/files/record";
 import { sanitizeFileName } from "@/lib/files/sanitize";
 import { getStoredAppSettings } from "@/lib/settings/app-settings";
+import { getUserUploadConcurrency } from "@/lib/settings/user-settings";
 import { hashSharePassword } from "@/lib/files/share-access";
 import {
   createReadUrl,
@@ -40,7 +41,6 @@ const FILE_ID =
 const SNIFF_BYTES = 4100;
 const STORAGE_CAPACITY_LOCK_ID = 786274911;
 const UPLOAD_RESERVATION_TTL_MS = (UPLOAD_URL_TTL_SECONDS + 5 * 60) * 1000;
-const COMPLETE_UPLOAD_CONCURRENCY = 8;
 
 type BulkFileResult = { error?: string; ids?: string[] };
 
@@ -485,7 +485,10 @@ export async function completeUploads(
   const existingIds = new Set(existingRows.map((row) => row.id));
   const pending = unique.filter((entry) => !existingIds.has(entry.id));
 
-  const { maxUploadSizeBytes } = await getStoredAppSettings();
+  const [{ maxUploadSizeBytes }, uploadConcurrency] = await Promise.all([
+    getStoredAppSettings(),
+    getUserUploadConcurrency(userId),
+  ]);
 
   type ReadyUpload = {
     id: string;
@@ -538,7 +541,7 @@ export async function completeUploads(
         mimeType,
       });
     },
-    { concurrency: COMPLETE_UPLOAD_CONCURRENCY },
+    { concurrency: uploadConcurrency },
   );
 
   let savedCount = 0;
