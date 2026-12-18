@@ -6,9 +6,9 @@ import { mutate } from "swr";
 import type { RowSelectionState, SortingState } from "@tanstack/react-table";
 
 import {
-  deleteFileForever,
+  deleteFilesForever,
   emptyTrash,
-  restoreFile,
+  restoreFiles,
 } from "@/app/(app)/actions";
 import {
   DataTable,
@@ -70,10 +70,10 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
       setBusyId(file.id);
 
       try {
-        const result = await restoreFile(file.id);
+        const result = await restoreFiles([file.id]);
 
-        if (result.error) {
-          throw new Error(result.error);
+        if (result.error || !result.ids?.includes(file.id)) {
+          throw new Error(result.error ?? "Could not restore file.");
         }
 
         removeFromSelection([file.id]);
@@ -128,14 +128,11 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
 
     setIsBulkRestoring(true);
 
-    const results = await Promise.all(
-      targets.map((target) =>
-        restoreFile(target.id).catch(() => ({
-          error: "Could not restore file.",
-        })),
-      ),
+    const result = await restoreFiles(targets.map((target) => target.id)).catch(
+      () => ({ error: "Could not restore file.", ids: [] }),
     );
-    const restored = targets.filter((_, index) => !results[index].error);
+    const restoredIds = new Set(result.ids ?? []);
+    const restored = targets.filter((target) => restoredIds.has(target.id));
     const failed = targets.length - restored.length;
 
     setIsBulkRestoring(false);
@@ -166,14 +163,11 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
 
     setIsWorking(true);
 
-    const results = await Promise.all(
-      targets.map((target) =>
-        deleteFileForever(target.id).catch(() => ({
-          error: "Could not delete file forever.",
-        })),
-      ),
-    );
-    const deleted = targets.filter((_, index) => !results[index].error);
+    const result = await deleteFilesForever(
+      targets.map((target) => target.id),
+    ).catch(() => ({ error: "Could not delete file forever.", ids: [] }));
+    const deletedIds = new Set(result.ids ?? []);
+    const deleted = targets.filter((target) => deletedIds.has(target.id));
     const failed = targets.length - deleted.length;
 
     setIsWorking(false);

@@ -4,7 +4,7 @@ import { StarIcon, StarOffIcon } from "lucide-react";
 import { useState } from "react";
 import type { RowSelectionState, SortingState } from "@tanstack/react-table";
 
-import { setStarred } from "@/app/(app)/actions";
+import { setStarredMany } from "@/app/(app)/actions";
 import {
   DataTable,
   DataTableEmptyState,
@@ -53,14 +53,12 @@ export function StarredFiles({ files }: { files: FileRecord[] }) {
 
     setIsRemoving(true);
 
-    const results = await Promise.all(
-      targets.map((target) =>
-        setStarred(target.id, false).catch(() => ({
-          error: "Could not remove from starred.",
-        })),
-      ),
-    );
-    const removed = targets.filter((_, index) => !results[index].error);
+    const result = await setStarredMany(
+      targets.map((target) => target.id),
+      false,
+    ).catch(() => ({ error: "Could not remove from starred.", ids: [] }));
+    const removedIds = new Set(result.ids ?? []);
+    const removed = targets.filter((target) => removedIds.has(target.id));
     const failed = targets.length - removed.length;
 
     setIsRemoving(false);

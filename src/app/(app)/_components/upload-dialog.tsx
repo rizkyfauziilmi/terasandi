@@ -1,6 +1,7 @@
 "use client";
 
 import { Loader2Icon, PlusIcon, UploadIcon, XIcon } from "lucide-react";
+import pMap from "p-map";
 import { useEffect, useRef, useState } from "react";
 import { mutate } from "swr";
 
@@ -34,9 +35,9 @@ import {
 } from "@/components/ui/empty";
 import { Progress } from "@/components/ui/progress";
 import {
-  cancelUpload,
-  completeUpload,
-  createUpload,
+  cancelUploads,
+  completeUploads,
+  createUploads,
 } from "@/app/(app)/actions";
 import { formatBytes } from "@/lib/files/record";
 import { postToStorage } from "@/lib/files/upload-client";
@@ -98,48 +99,17 @@ function toPendingFiles(
 }
 
 // Bytes go straight to storage with the presigned POST; the app server only
-// signs the URL and records metadata afterwards.
-async function uploadFile(
-  file: File,
-  onProgress: (progress: number) => void,
-): Promise<Pick<PendingFile, "status" | "progress" | "error">> {
-  const created = await createUpload({ name: file.name, size: file.size });
+// signs the URLs and records metadata afterwards.
+type AcceptedUpload = {
+  target: PendingFile;
+  id: string;
+  name: string;
+  url: string;
+  fields: Record<string, string>;
+};
 
-  if (created.error || !created.id || !created.url || !created.fields) {
-    return {
-      status: "error",
-      progress: 0,
-      error: `${file.name}: ${created.error ?? "Could not start upload."}`,
-    };
-  }
-
-  const postError = await postToStorage(
-    created.url,
-    created.fields,
-    file,
-    onProgress,
-  );
-
-  if (postError) {
-    await cancelUpload(created.id);
-    return { status: "error", progress: 0, error: postError };
-  }
-
-  const completed = await completeUpload({
-    id: created.id,
-    name: created.name ?? file.name,
-  });
-
-  if (completed.error) {
-    return {
-      status: "error",
-      progress: 0,
-      error: `${file.name}: ${completed.error}`,
-    };
-  }
-
-  return { status: "done", progress: 100 };
-}
+const UPLOAD_CONCURRENCY = 4;
+const UPLOAD_TOAST_ID = "upload-dialog";
 
 function isUploadable(item: PendingFile) {
   return item.status === "idle" || item.status === "error";
@@ -321,42 +291,158 @@ export function UploadDialog({
     const targets = pending.filter(isUploadable);
     if (!targets.length) return;
 
+    const targetIds = new Set(targets.map((target) => target.id));
+
     setPending((current) =>
       current.map((entry) =>
-        targets.some((target) => target.id === entry.id)
+        targetIds.has(entry.id)
           ? { ...entry, status: "uploading", progress: 0, error: undefined }
           : entry,
       ),
     );
 
+    function updateEntry(
+      id: string,
+      patch: Partial<Pick<PendingFile, "status" | "progress" | "error">>,
+    ) {
+      setPending((current) =>
+        current.map((entry) =>
+          entry.id === id ? { ...entry, ...patch } : entry,
+        ),
+      );
+    }
+
     let uploaded = 0;
+    let created: Awaited<ReturnType<typeof createUploads>>;
 
-    for (const target of targets) {
-      let result: Pick<PendingFile, "status" | "progress" | "error">;
+    try {
+      created = await createUploads(
+        targets.map((target) => ({
+          name: target.file.name,
+          size: target.file.size,
+        })),
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Could not start upload.";
 
-      try {
-        result = await uploadFile(target.file, (progress) =>
-          setPending((current) =>
-            current.map((entry) =>
-              entry.id === target.id ? { ...entry, progress } : entry,
-            ),
-          ),
-        );
-      } catch (error) {
-        result = {
+      for (const target of targets) {
+        updateEntry(target.id, {
+          status: "error",
+          progress: 0,
+          error: `${target.file.name}: ${message}`,
+        });
+      }
+
+      notifyError("No files were uploaded.", UPLOAD_TOAST_ID);
+      return;
+    }
+
+    const accepted: AcceptedUpload[] = [];
+
+    targets.forEach((target, index) => {
+      const result = created.results?.[index];
+
+      if (
+        !result ||
+        result.error ||
+        !result.id ||
+        !result.url ||
+        !result.fields
+      ) {
+        updateEntry(target.id, {
           status: "error",
           progress: 0,
           error: `${target.file.name}: ${
-            error instanceof Error ? error.message : "Could not upload file."
+            result?.error ?? created.error ?? "Could not start upload."
           }`,
-        };
+        });
+        return;
       }
-      if (result.status === "done") uploaded += 1;
-      setPending((current) =>
-        current.map((entry) =>
-          entry.id === target.id ? { ...entry, ...result } : entry,
-        ),
-      );
+
+      accepted.push({
+        target,
+        id: result.id,
+        name: result.name ?? target.file.name,
+        url: result.url,
+        fields: result.fields,
+      });
+    });
+
+    const posted = await pMap(
+      accepted,
+      async (item) => {
+        const postError = await postToStorage(
+          item.url,
+          item.fields,
+          item.target.file,
+          (progress) => updateEntry(item.target.id, { progress }),
+        ).catch(() => `Could not upload ${item.target.file.name}.`);
+
+        return { item, postError };
+      },
+      { concurrency: UPLOAD_CONCURRENCY },
+    );
+
+    const failedPostIds: string[] = [];
+    const toComplete: AcceptedUpload[] = [];
+
+    for (const entry of posted) {
+      if (entry.postError) {
+        failedPostIds.push(entry.item.id);
+        updateEntry(entry.item.target.id, {
+          status: "error",
+          progress: 0,
+          error: entry.postError,
+        });
+      } else {
+        toComplete.push(entry.item);
+      }
+    }
+
+    if (failedPostIds.length) {
+      await cancelUploads(failedPostIds).catch(() => {});
+    }
+
+    if (toComplete.length) {
+      try {
+        const completed = await completeUploads(
+          toComplete.map((item) => ({ id: item.id, name: item.name })),
+        );
+
+        toComplete.forEach((item, index) => {
+          const result = completed.results?.[index];
+
+          if (!result || result.error) {
+            updateEntry(item.target.id, {
+              status: "error",
+              progress: 0,
+              error: `${item.target.file.name}: ${
+                result?.error ?? "Could not save upload."
+              }`,
+            });
+            return;
+          }
+
+          uploaded += 1;
+          updateEntry(item.target.id, {
+            status: "done",
+            progress: 100,
+            error: undefined,
+          });
+        });
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Could not save upload.";
+
+        for (const item of toComplete) {
+          updateEntry(item.target.id, {
+            status: "error",
+            progress: 0,
+            error: `${item.target.file.name}: ${message}`,
+          });
+        }
+      }
     }
 
     if (uploaded > 0) {
@@ -366,7 +452,7 @@ export function UploadDialog({
     if (uploaded === targets.length) {
       notifySuccess(
         uploaded === 1 ? "1 file uploaded." : `${uploaded} files uploaded.`,
-        "upload-dialog",
+        UPLOAD_TOAST_ID,
       );
       setPending([]);
       onOpenChange(false);
@@ -375,7 +461,7 @@ export function UploadDialog({
         uploaded === 0
           ? "No files were uploaded."
           : `${uploaded} of ${targets.length} files uploaded.`,
-        "upload-dialog",
+        UPLOAD_TOAST_ID,
       );
     }
   }

@@ -90,6 +90,35 @@ export async function deleteObject(key: string) {
   await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
 }
 
+const DELETE_OBJECTS_BATCH_SIZE = 1000;
+
+// S3 accepts up to 1000 keys per DeleteObjects request, so bulk deletes use
+// one request per 1000 objects instead of one request per object.
+export async function deleteObjects(keys: string[]) {
+  for (
+    let offset = 0;
+    offset < keys.length;
+    offset += DELETE_OBJECTS_BATCH_SIZE
+  ) {
+    const batch = keys.slice(offset, offset + DELETE_OBJECTS_BATCH_SIZE);
+    const result = await s3.send(
+      new DeleteObjectsCommand({
+        Bucket: BUCKET,
+        Delete: {
+          Objects: batch.map((Key) => ({ Key })),
+          Quiet: true,
+        },
+      }),
+    );
+
+    if (result.Errors?.length) {
+      throw new Error(
+        `Could not delete ${result.Errors.length} stored object(s).`,
+      );
+    }
+  }
+}
+
 // Removes everything under a prefix, used when the owner's rows are already
 // gone and only the blobs remain. Listing pages at 1000 keys.
 export async function deleteObjectsByPrefix(prefix: string) {

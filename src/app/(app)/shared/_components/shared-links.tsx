@@ -4,7 +4,7 @@ import { LinkIcon, Share2Icon, UnlinkIcon } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import type { RowSelectionState, SortingState } from "@tanstack/react-table";
 
-import { revokeShare } from "@/app/(app)/actions";
+import { revokeShares } from "@/app/(app)/actions";
 import { ShareDialog } from "@/app/(app)/_components/share-dialog";
 import {
   DataTable,
@@ -75,14 +75,11 @@ export function SharedLinks({ files }: { files: FileRecord[] }) {
 
     setIsRevoking(true);
 
-    const results = await Promise.all(
-      targets.map((target) =>
-        revokeShare(target.id).catch(() => ({
-          error: "Could not revoke the link.",
-        })),
-      ),
+    const result = await revokeShares(targets.map((target) => target.id)).catch(
+      () => ({ error: "Could not revoke the link.", ids: [] }),
     );
-    const revoked = targets.filter((_, index) => !results[index].error);
+    const revokedIds = new Set(result.ids ?? []);
+    const revoked = targets.filter((target) => revokedIds.has(target.id));
     const failed = targets.length - revoked.length;
 
     setIsRevoking(false);
