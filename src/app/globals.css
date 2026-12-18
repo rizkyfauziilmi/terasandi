@@ -82,6 +82,19 @@
   --sidebar-accent-foreground: oklch(0.25 0.04 258);
   --sidebar-border: oklch(0.9 0.012 258);
   --sidebar-ring: oklch(0.58 0.14 258);
+  --code-keyword: oklch(0.48 0.18 300);
+  --code-string: oklch(0.48 0.12 155);
+  --code-comment: oklch(0.52 0.02 258);
+  --code-number: oklch(0.52 0.14 45);
+  --code-title: oklch(0.45 0.15 258);
+  --code-type: oklch(0.46 0.12 200);
+  --code-attribute: oklch(0.48 0.12 85);
+  --code-tag: oklch(0.47 0.16 25);
+  --code-variable: oklch(0.42 0.04 258);
+  --code-meta: oklch(0.5 0.1 320);
+  --code-punctuation: oklch(0.42 0.02 258);
+  --code-addition: oklch(0.48 0.12 155);
+  --code-deletion: oklch(0.5 0.18 25);
 }
 
 .dark {
@@ -116,6 +129,111 @@
   --sidebar-accent-foreground: oklch(0.97 0.005 258);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.62 0.12 255);
+  --code-keyword: oklch(0.78 0.14 300);
+  --code-string: oklch(0.78 0.11 150);
+  --code-comment: oklch(0.72 0.02 258);
+  --code-number: oklch(0.8 0.12 65);
+  --code-title: oklch(0.76 0.12 258);
+  --code-type: oklch(0.78 0.1 200);
+  --code-attribute: oklch(0.82 0.11 85);
+  --code-tag: oklch(0.75 0.13 25);
+  --code-variable: oklch(0.9 0.02 258);
+  --code-meta: oklch(0.78 0.1 320);
+  --code-punctuation: oklch(0.8 0.02 258);
+  --code-addition: oklch(0.78 0.11 150);
+  --code-deletion: oklch(0.75 0.13 25);
+}
+
+.hljs-keyword,
+.hljs-doctag,
+.hljs-meta .hljs-keyword,
+.hljs-template-tag {
+  color: var(--code-keyword);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-code {
+  color: var(--code-string);
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--code-comment);
+}
+
+.hljs-number,
+.hljs-literal,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-variable.constant_,
+.hljs-variable.constant {
+  color: var(--code-number);
+}
+
+.hljs-title,
+.hljs-title.function_,
+.hljs-title.function,
+.hljs-section,
+.hljs-selector-id {
+  color: var(--code-title);
+}
+
+.hljs-type,
+.hljs-title.class_,
+.hljs-title.class,
+.hljs-built_in,
+.hljs-builtin-name {
+  color: var(--code-type);
+}
+
+.hljs-attr,
+.hljs-attribute,
+.hljs-selector-attr,
+.hljs-selector-class,
+.hljs-selector-pseudo,
+.hljs-property {
+  color: var(--code-attribute);
+}
+
+.hljs-name,
+.hljs-tag,
+.hljs-selector-tag {
+  color: var(--code-tag);
+}
+
+.hljs-variable,
+.hljs-params,
+.hljs-template-variable,
+.hljs-subst,
+.hljs-link {
+  color: var(--code-variable);
+}
+
+.hljs-meta {
+  color: var(--code-meta);
+}
+
+.hljs-punctuation,
+.hljs-operator {
+  color: var(--code-punctuation);
+}
+
+.hljs-addition {
+  color: var(--code-addition);
+}
+
+.hljs-deletion {
+  color: var(--code-deletion);
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong,
+.hljs-section {
+  font-weight: 600;
 }
 
 @layer base {

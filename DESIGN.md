@@ -60,6 +60,8 @@ Measured pairs (light): `foreground`/`background` 18.8:1, `primary-foreground`/`
 
 Chart tokens `--chart-1`…`--chart-5` are blue, teal, amber, violet, coral. Each is decorative only; pair it with a label or icon.
 
+Code tokens `--code-keyword`, `--code-string`, `--code-comment`, `--code-number`, `--code-title`, `--code-type`, `--code-attribute`, `--code-tag`, `--code-variable`, `--code-meta`, `--code-punctuation`, `--code-addition`, `--code-deletion` color syntax in text previews through `highlight.js` classes (`.hljs-*`). All pairs are AA on light background and dark `card`; comment uses the muted foreground value in both themes.
+
 Contrast target: WCAG AA (4.5:1 body text, 3:1 large text and UI borders). Verify every new pair.
 
 ## Dark mode

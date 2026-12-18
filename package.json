@@ -51,6 +51,7 @@
     "drizzle-orm": "^0.45.4",
     "file-type": "^22.3.0",
     "filesize": "^11.0.36",
+    "highlight.js": "^11.13.0",
     "isbinaryfile": "^5.0.7",
     "lucide-react": "^1.90.0",
     "mime": "^4.1.2",

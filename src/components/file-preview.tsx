@@ -8,11 +8,13 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { CodeBlock } from "@/components/code-block";
 import { FileTypeIcon } from "@/components/file-icon";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { createDownloadUrl, markFileViewed } from "@/app/(app)/actions";
 import { copyText } from "@/lib/ui/clipboard";
+import { languageForFile } from "@/lib/files/highlight";
 import {
   extensionOf,
   FILE_DATE_FORMAT,
@@ -172,9 +174,10 @@ function TextPreview({ file, url }: { file: FileRecord; url: string }) {
           Showing the first 256 KB of this file.
         </p>
       ) : null}
-      <pre className="min-h-0 flex-1 overflow-auto p-4 pr-12 font-mono text-xs leading-relaxed whitespace-pre">
-        {text}
-      </pre>
+      <CodeBlock
+        text={text}
+        language={languageForFile(file.name, file.mimeType)}
+      />
     </div>
   );
 }
