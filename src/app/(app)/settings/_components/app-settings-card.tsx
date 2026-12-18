@@ -12,7 +12,7 @@ import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import useSWR from "swr";
 
-import { BYTES_PER_GB } from "@/lib/files/record";
+import { parseGbInput, toGbString } from "@/lib/files/gb-input";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
 import {
   Card,
@@ -47,10 +47,6 @@ type StoredSettings = {
   storageCapacityBytes: number;
   defaultUserQuotaBytes: number;
 };
-
-function toGbString(bytes: number) {
-  return String(Number((bytes / BYTES_PER_GB).toFixed(4)));
-}
 
 export function AppSettingsCard() {
   const [pending, setPending] = useState(false);
@@ -91,9 +87,9 @@ export function AppSettingsCard() {
   async function handleSubmit(values: AppSettingsValues) {
     setPending(true);
     const result = await updateAppSettings({
-      maxUploadSizeGb: Number(values.maxUploadSizeGb),
-      storageCapacityGb: Number(values.storageCapacityGb),
-      defaultUserQuotaGb: Number(values.defaultUserQuotaGb),
+      maxUploadSizeGb: parseGbInput(values.maxUploadSizeGb),
+      storageCapacityGb: parseGbInput(values.storageCapacityGb),
+      defaultUserQuotaGb: parseGbInput(values.defaultUserQuotaGb),
     });
     setPending(false);
 
@@ -146,9 +142,7 @@ export function AppSettingsCard() {
                     <InputGroupInput
                       {...field}
                       id="max-upload-size-gb"
-                      type="number"
-                      min={0.001}
-                      step="any"
+                      type="text"
                       inputMode="decimal"
                       aria-invalid={fieldState.invalid}
                       disabled={isLoading || pending}
@@ -177,9 +171,7 @@ export function AppSettingsCard() {
                     <InputGroupInput
                       {...field}
                       id="default-user-quota-gb"
-                      type="number"
-                      min={0}
-                      step="any"
+                      type="text"
                       inputMode="decimal"
                       aria-invalid={fieldState.invalid}
                       disabled={isLoading || pending}
@@ -211,9 +203,7 @@ export function AppSettingsCard() {
                     <InputGroupInput
                       {...field}
                       id="storage-capacity-gb"
-                      type="number"
-                      min={0}
-                      step="any"
+                      type="text"
                       inputMode="decimal"
                       aria-invalid={fieldState.invalid}
                       disabled={isLoading || pending}

@@ -5,35 +5,36 @@ import {
   MAX_STORAGE_QUOTA_GB,
   MAX_UPLOAD_SIZE_GB,
 } from "@/lib/files/record";
-
-const GB_INPUT = /^\d+(?:\.\d+)?$/;
+import { GB_INPUT_PATTERN, parseGbInput } from "@/lib/files/gb-input";
 
 export const appSettingsSchema = z.object({
   maxUploadSizeGb: z
     .string()
     .trim()
     .min(1, "Max upload size is required")
-    .regex(GB_INPUT, "Use a number in GB")
+    .regex(GB_INPUT_PATTERN, "Use a number in GB")
     .refine(
-      (value) => Number(value) >= 0.001 && Number(value) <= MAX_UPLOAD_SIZE_GB,
+      (value) =>
+        parseGbInput(value) >= 0.001 &&
+        parseGbInput(value) <= MAX_UPLOAD_SIZE_GB,
       `Max upload size must be between 0.001 and ${MAX_UPLOAD_SIZE_GB} GB`,
     ),
   storageCapacityGb: z
     .string()
     .trim()
     .min(1, "Server storage capacity is required")
-    .regex(GB_INPUT, "Use a number in GB")
+    .regex(GB_INPUT_PATTERN, "Use a number in GB")
     .refine(
-      (value) => Number(value) <= MAX_STORAGE_CAPACITY_GB,
+      (value) => parseGbInput(value) <= MAX_STORAGE_CAPACITY_GB,
       `Server storage capacity must be at most ${MAX_STORAGE_CAPACITY_GB} GB`,
     ),
   defaultUserQuotaGb: z
     .string()
     .trim()
     .min(1, "Default user storage is required")
-    .regex(GB_INPUT, "Use a number in GB")
+    .regex(GB_INPUT_PATTERN, "Use a number in GB")
     .refine(
-      (value) => Number(value) <= MAX_STORAGE_QUOTA_GB,
+      (value) => parseGbInput(value) <= MAX_STORAGE_QUOTA_GB,
       `Default user storage must be at most ${MAX_STORAGE_QUOTA_GB} GB`,
     ),
 });

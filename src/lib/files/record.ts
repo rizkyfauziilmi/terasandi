@@ -9,6 +9,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { partial } from "filesize";
 
 export type FileKind =
   "archive" | "audio" | "image" | "pdf" | "sheet" | "text" | "video";
@@ -102,21 +103,15 @@ export function extensionOf(name: string) {
   return name.slice(dot + 1).toLowerCase();
 }
 
+// JEDEC units (KB/MB/GB/TB based on 1024) match the app's GB inputs, and two
+// decimal places keep fractional values like 15.5 GB visible.
+const formatSize = partial({
+  standard: "jedec",
+  round: 2,
+});
+
 export function formatBytes(bytes: number) {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-
-  const units = ["KB", "MB", "GB", "TB"];
-  let value = bytes / 1024;
-  let unit = 0;
-
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-
-  return `${value >= 10 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+  return formatSize(bytes);
 }
 
 export function fileKindFromMime(mimeType: string): FileKind {
