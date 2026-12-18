@@ -43,8 +43,12 @@ const EXTENSION_LANGUAGES: Record<string, string> = {
   kts: "kotlin",
   less: "less",
   lua: "lua",
+  markdown: "markdown",
   md: "markdown",
+  mdown: "markdown",
   mdx: "markdown",
+  mkd: "markdown",
+  mkdn: "markdown",
   mjs: "javascript",
   mk: "makefile",
   mts: "typescript",
@@ -116,6 +120,14 @@ const MIME_LANGUAGES: Record<string, string> = {
   "text/x-yaml": "yaml",
   "text/xml": "xml",
   "text/yaml": "yaml",
+};
+
+const FENCE_LANGUAGE_ALIASES: Record<string, string> = {
+  "c#": "csharp",
+  "c++": "cpp",
+  docker: "dockerfile",
+  golang: "go",
+  shell: "bash",
 };
 
 const LANGUAGE_LOADERS: Record<string, () => Promise<LanguageModule>> = {
@@ -197,6 +209,20 @@ export function languageForFile(name: string, mimeType: string) {
   }
 
   return null;
+}
+
+export function languageForFence(hint: string | null | undefined) {
+  if (!hint) {
+    return null;
+  }
+
+  const key = hint.toLowerCase();
+
+  if (knownLanguage(key)) {
+    return key;
+  }
+
+  return knownLanguage(EXTENSION_LANGUAGES[key] ?? FENCE_LANGUAGE_ALIASES[key]);
 }
 
 export function shouldHighlight(text: string) {

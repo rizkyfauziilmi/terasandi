@@ -27,9 +27,12 @@ Tagline: **Your files. Your control.** Use it on brand surfaces only: the sideba
 
 Two densities coexist: compact rows for the file list (32px row height) and comfortable cards for sharing and settings (16px padding).
 
+Markdown preview (`src/components/markdown-preview.tsx`) renders `.md` files in a `Preview`/`Source` toggle inside the preview card; `.mdx` stays source-only. The rendered surface uses `.markdown-preview` rules in `src/app/globals.css` (all semantic tokens, no `dark:` overrides): 14px body, max-width 3xl, bordered tables inside a horizontal scroll wrapper, fenced code blocks reusing `highlight.js` tokens, and remote images blocked behind a "Load image" button with `referrerPolicy="no-referrer"`. Raw HTML is never rendered, unsafe URL schemes are dropped, and relative links render as disabled text.
+
 Rules for this domain:
 
 - File names are user content: truncate with `truncate`, never wrap; keep the extension visible where possible.
+- Markdown files open in rendered preview by default with a Preview/Source toggle. Raw HTML is never executed, unsafe and relative links are not clickable, and remote images stay blocked behind a "Load image" button (loaded with `referrerPolicy="no-referrer"`).
 - Destructive actions (delete, revoke link) need a confirmation dialog that names the item.
 - Deleting from the drive moves the file to Trash. Only Trash deletes for good.
 - Upload feedback must not block browsing. Use the toast, not a modal.

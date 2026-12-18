@@ -6,15 +6,18 @@ import {
   DownloadIcon,
   LoaderCircleIcon,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { CodeBlock } from "@/components/code-block";
 import { FileTypeIcon } from "@/components/file-icon";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { createDownloadUrl, markFileViewed } from "@/app/(app)/actions";
 import { copyText } from "@/lib/ui/clipboard";
 import { languageForFile } from "@/lib/files/highlight";
+import { canRenderMarkdown } from "@/lib/files/markdown";
 import {
   extensionOf,
   FILE_DATE_FORMAT,
@@ -24,7 +27,21 @@ import {
   type FileRecord,
 } from "@/lib/files/record";
 import { notifyError } from "@/lib/ui/notify";
-import { cn } from "cn";
+
+const MarkdownPreview = dynamic(
+  () =>
+    import("@/components/markdown-preview").then(
+      (module) => module.MarkdownPreview,
+    ),
+  {
+    loading: () => (
+      <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
+        <LoaderCircleIcon className="size-4 animate-spin" />
+        Rendering preview…
+      </div>
+    ),
+  },
+);
 
 function DownloadButton({
   file,
@@ -86,6 +103,10 @@ function TextPreview({ file, url }: { file: FileRecord; url: string }) {
   const [truncated, setTruncated] = useState(false);
   const [status, setStatus] = useState<"loading" | "done" | "error">("loading");
   const [copied, setCopied] = useState(false);
+  const markdown = canRenderMarkdown(file.name, file.mimeType);
+  const [mode, setMode] = useState<"preview" | "source">(
+    markdown ? "preview" : "source",
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -153,35 +174,58 @@ function TextPreview({ file, url }: { file: FileRecord; url: string }) {
   }
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col">
-      <Button
-        type="button"
-        className={cn(
-          truncated ? "top-10 right-6" : "top-2 right-2",
-          "absolute z-10",
-        )}
-        variant="ghost"
-        size="icon"
-        onClick={handleCopy}
-        disabled={!text}
-        aria-label={copied ? "Copied to clipboard" : "Copy preview text"}
-        title={copied ? "Copied" : "Copy"}
-      >
-        {copied ? (
-          <CheckIcon className="size-4" />
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2">
+        {markdown ? (
+          <ToggleGroup
+            variant="outline"
+            size="sm"
+            spacing={0}
+            value={[mode]}
+            onValueChange={(next) => {
+              const nextMode = next[0];
+
+              if (nextMode === "preview" || nextMode === "source") {
+                setMode(nextMode);
+              }
+            }}
+            aria-label="Preview mode"
+          >
+            <ToggleGroupItem value="preview">Preview</ToggleGroupItem>
+            <ToggleGroupItem value="source">Source</ToggleGroupItem>
+          </ToggleGroup>
         ) : (
-          <CopyIcon className="size-4" />
+          <span aria-hidden="true" />
         )}
-      </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          onClick={handleCopy}
+          disabled={!text}
+          aria-label={copied ? "Copied to clipboard" : "Copy preview text"}
+          title={copied ? "Copied" : "Copy"}
+        >
+          {copied ? (
+            <CheckIcon className="size-4" />
+          ) : (
+            <CopyIcon className="size-4" />
+          )}
+        </Button>
+      </div>
       {truncated ? (
-        <p className="border-b bg-muted/50 px-4 py-2 text-xs text-muted-foreground">
+        <p className="shrink-0 border-b bg-muted/50 px-4 py-2 text-xs text-muted-foreground">
           Showing the first 256 KB of this file.
         </p>
       ) : null}
-      <CodeBlock
-        text={text}
-        language={languageForFile(file.name, file.mimeType)}
-      />
+      {markdown && mode === "preview" ? (
+        <MarkdownPreview text={text} />
+      ) : (
+        <CodeBlock
+          text={text}
+          language={languageForFile(file.name, file.mimeType)}
+        />
+      )}
     </div>
   );
 }
