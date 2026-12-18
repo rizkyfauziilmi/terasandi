@@ -159,8 +159,10 @@ function PendingFileRow({
   onRetry,
 }: PendingFileRowProps) {
   const isActive = item.status === "uploading";
+  const isComplete = isActive && item.progress >= 100;
   const isDone = item.status === "done";
   const isFailed = item.status === "error" || item.status === "rejected";
+  const showCheck = isDone || isComplete;
 
   return (
     <Attachment
@@ -175,9 +177,9 @@ function PendingFileRow({
       className="w-full"
     >
       <AttachmentMedia>
-        {isActive ? (
+        {isActive && !isComplete ? (
           <Spinner />
-        ) : isDone ? (
+        ) : showCheck ? (
           <CheckIcon />
         ) : isFailed ? (
           <FileWarningIcon />
@@ -190,7 +192,7 @@ function PendingFileRow({
         <AttachmentDescription>
           {isFailed
             ? item.error
-            : isDone
+            : showCheck
               ? `Uploaded · ${formatBytes(item.file.size)}`
               : isActive
                 ? `${formatBytes(item.loadedBytes)} of ${formatBytes(item.file.size)} (${item.progress}%)`
