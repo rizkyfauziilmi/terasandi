@@ -24,6 +24,7 @@ import {
   type FileRecord,
 } from "@/lib/files/record";
 import { notifyError } from "@/lib/ui/notify";
+import { cn } from "cn";
 
 function DownloadButton({
   file,
@@ -155,7 +156,10 @@ function TextPreview({ file, url }: { file: FileRecord; url: string }) {
     <div className="relative flex h-full min-h-0 flex-col">
       <Button
         type="button"
-        className="absolute top-2 right-2 z-10"
+        className={cn(
+          truncated ? "top-10 right-6" : "top-2 right-2",
+          "absolute z-10",
+        )}
         variant="ghost"
         size="icon"
         onClick={handleCopy}
@@ -274,7 +278,7 @@ export function FilePreview({
   }
 
   return (
-    <div className="mx-auto flex h-[calc(100svh-3.5rem)] w-full flex-col gap-4 p-4 md:p-6">
+    <div className="flex h-[calc(100vh-6.5rem)] flex-col gap-4">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted">
