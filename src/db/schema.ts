@@ -21,6 +21,7 @@ export const user = pgTable("user", {
   storageQuotaBytes: bigint("storage_quota_bytes", { mode: "number" })
     .default(10737418240)
     .notNull(),
+  uploadConcurrency: integer("upload_concurrency").default(4).notNull(),
   banned: boolean("banned").default(false),
   banReason: text("ban_reason"),
   banExpires: timestamp("ban_expires"),

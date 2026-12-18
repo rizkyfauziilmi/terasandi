@@ -20,6 +20,10 @@ import {
   setStoredAppSettings,
 } from "@/lib/settings/app-settings";
 import {
+  getUserUploadConcurrency,
+  setUserUploadConcurrency,
+} from "@/lib/settings/user-settings";
+import {
   AVATAR_MAX_BYTES,
   AVATAR_MIME_TYPES,
   AVATAR_OUTPUT_EXTENSION,
@@ -33,6 +37,7 @@ import {
 import { normalizeAvatar } from "@/lib/user/avatar-image";
 import { updateAppSettingsSchema } from "./_components/app-settings-schema";
 import { profileSchema } from "./_components/profile-schema";
+import { updateUploadSettingsSchema } from "./_components/upload-settings-schema";
 
 export async function getAppSettings(): Promise<{
   error?: string;
@@ -76,6 +81,46 @@ export async function updateAppSettings(input: {
   revalidatePath("/", "layout");
   revalidatePath("/settings");
   revalidatePath("/dashboard");
+
+  return {};
+}
+
+export async function getUploadSettings(): Promise<{
+  error?: string;
+  settings?: { concurrency: number };
+}> {
+  const currentUser = await requireUser();
+
+  if (!currentUser) {
+    return { error: "Unauthorized" };
+  }
+
+  return {
+    settings: {
+      concurrency: await getUserUploadConcurrency(currentUser.id),
+    },
+  };
+}
+
+export async function updateUploadSettings(input: {
+  concurrency: number;
+}): Promise<{ error?: string }> {
+  const currentUser = await requireUser();
+
+  if (!currentUser) {
+    return { error: "Unauthorized" };
+  }
+
+  const parsed = updateUploadSettingsSchema.safeParse(input);
+
+  if (!parsed.success) {
+    return { error: "Choose a valid parallel upload count." };
+  }
+
+  await setUserUploadConcurrency(currentUser.id, parsed.data.concurrency);
+
+  revalidatePath("/");
+  revalidatePath("/settings");
 
   return {};
 }

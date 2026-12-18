@@ -98,6 +98,7 @@ export function AppSettingsCard() {
       return;
     }
 
+    form.reset(values);
     notifySuccess("App settings saved.", TOAST_ID);
     await mutate();
   }
@@ -226,7 +227,7 @@ export function AppSettingsCard() {
           <div className="flex justify-end border-t pt-4">
             <Button
               type="submit"
-              disabled={pending || isLoading}
+              disabled={pending || isLoading || !form.formState.isDirty}
               aria-busy={pending}
               className="w-full sm:w-auto"
             >

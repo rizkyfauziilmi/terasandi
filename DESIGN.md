@@ -27,9 +27,12 @@ Tagline: **Your files. Your control.** Use it on brand surfaces only: the sideba
 
 Two densities coexist: compact rows for the file list (32px row height) and comfortable cards for sharing and settings (16px padding).
 
+Markdown preview (`src/components/markdown-preview.tsx`) renders `.md` files in a `Preview`/`Source` toggle inside the preview card; `.mdx` stays source-only. The rendered surface uses `.markdown-preview` rules in `src/app/globals.css` (all semantic tokens, no `dark:` overrides): 14px body, max-width 3xl, bordered tables inside a horizontal scroll wrapper, fenced code blocks reusing `highlight.js` tokens, and remote images blocked behind a "Load image" button with `referrerPolicy="no-referrer"`. Raw HTML is never rendered, unsafe URL schemes are dropped, and relative links render as disabled text.
+
 Rules for this domain:
 
 - File names are user content: truncate with `truncate`, never wrap; keep the extension visible where possible.
+- Markdown files open in rendered preview by default with a Preview/Source toggle. Raw HTML is never executed, unsafe and relative links are not clickable, and remote images stay blocked behind a "Load image" button (loaded with `referrerPolicy="no-referrer"`).
 - Destructive actions (delete, revoke link) need a confirmation dialog that names the item.
 - Deleting from the drive moves the file to Trash. Only Trash deletes for good.
 - Upload feedback must not block browsing. Use the toast, not a modal.
@@ -59,6 +62,8 @@ Brand direction: a calm, trustworthy blue on a cool near-white canvas. Blue sign
 Measured pairs (light): `foreground`/`background` 18.8:1, `primary-foreground`/`primary` 5.9:1, `muted-foreground`/`background` 5.5:1, `destructive`/`card` 4.8:1. Dark: `foreground`/`background` 17.5:1, `primary`/`primary-foreground` 7.4:1, `muted-foreground`/`card` 7.1:1, `destructive`/`background` 6.6:1.
 
 Chart tokens `--chart-1`…`--chart-5` are blue, teal, amber, violet, coral. Each is decorative only; pair it with a label or icon.
+
+Code tokens `--code-keyword`, `--code-string`, `--code-comment`, `--code-number`, `--code-title`, `--code-type`, `--code-attribute`, `--code-tag`, `--code-variable`, `--code-meta`, `--code-punctuation`, `--code-addition`, `--code-deletion` color syntax in text previews through `highlight.js` classes (`.hljs-*`). All pairs are AA on light background and dark `card`; comment uses the muted foreground value in both themes.
 
 Contrast target: WCAG AA (4.5:1 body text, 3:1 large text and UI borders). Verify every new pair.
 

@@ -1,10 +1,11 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { and, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { fileTypeFromBuffer } from "file-type";
 import { isBinaryFile } from "isbinaryfile";
 import { revalidatePath } from "next/cache";
+import pMap from "p-map";
 
 import { db } from "@/db";
 import { file, uploadReservation, user } from "@/db/schema";
@@ -23,11 +24,12 @@ import {
 } from "@/lib/files/record";
 import { sanitizeFileName } from "@/lib/files/sanitize";
 import { getStoredAppSettings } from "@/lib/settings/app-settings";
+import { getUserUploadConcurrency } from "@/lib/settings/user-settings";
 import { hashSharePassword } from "@/lib/files/share-access";
 import {
   createReadUrl,
   createUploadUrl,
-  deleteObject,
+  deleteObjects,
   ensureBucket,
   objectSize,
   readObjectHead,
@@ -39,6 +41,18 @@ const FILE_ID =
 const SNIFF_BYTES = 4100;
 const STORAGE_CAPACITY_LOCK_ID = 786274911;
 const UPLOAD_RESERVATION_TTL_MS = (UPLOAD_URL_TTL_SECONDS + 5 * 60) * 1000;
+
+type BulkFileResult = { error?: string; ids?: string[] };
+
+function normalizeFileIds(ids: string[]) {
+  if (!Array.isArray(ids)) {
+    return [];
+  }
+
+  return Array.from(
+    new Set(ids.filter((id) => typeof id === "string" && FILE_ID.test(id))),
+  );
+}
 
 // Storage infers the object's content type from the key's extension, so keep
 // it: without one every object is stored as application/octet-stream.
@@ -56,7 +70,7 @@ async function currentUserId() {
   return user?.id ?? null;
 }
 
-function revalidateFilePages(id?: string) {
+function revalidateFilePages(ids?: string | string[]) {
   revalidatePath("/");
   revalidatePath("/shared");
   revalidatePath("/starred");
@@ -64,7 +78,10 @@ function revalidateFilePages(id?: string) {
   revalidatePath("/trash");
   revalidatePath("/dashboard");
 
-  if (id) {
+  const previewIds =
+    typeof ids === "string" ? [ids] : Array.isArray(ids) ? ids : [];
+
+  for (const id of previewIds) {
     revalidatePath(`/files/${id}/preview`);
   }
 }
@@ -94,67 +111,137 @@ export async function createDownloadUrl(
   };
 }
 
-// Releases a reservation after a failed upload so a retry is not blocked by it.
-async function deleteReservation(userId: string, id: string) {
+// Releases reservations after failed uploads so retries are not blocked by them.
+async function deleteReservations(userId: string, ids: string[]) {
+  if (!ids.length) {
+    return;
+  }
+
   await db
     .delete(uploadReservation)
     .where(
-      and(eq(uploadReservation.id, id), eq(uploadReservation.userId, userId)),
+      and(
+        eq(uploadReservation.userId, userId),
+        inArray(uploadReservation.id, ids),
+      ),
     )
     .catch(() => {});
 }
 
-// Keep the object when a concurrent completeUpload already saved the file row.
-async function cleanupFailedUpload(
+// Keep an object when a concurrent completeUploads already saved the file row.
+async function cleanupFailedUploads(
   userId: string,
-  id: string,
-  storageKey: string,
+  uploads: { id: string; storageKey: string }[],
 ) {
-  const [saved] = await db
-    .select({ id: file.id })
-    .from(file)
-    .where(and(eq(file.id, id), eq(file.userId, userId)))
-    .limit(1);
+  const unique = Array.from(
+    new Map(uploads.map((upload) => [upload.id, upload])).values(),
+  );
 
-  if (!saved) {
-    await deleteObject(storageKey).catch(() => {});
+  if (!unique.length) {
+    return;
   }
 
-  await deleteReservation(userId, id);
+  const saved = await db
+    .select({ id: file.id })
+    .from(file)
+    .where(
+      and(
+        eq(file.userId, userId),
+        inArray(
+          file.id,
+          unique.map((upload) => upload.id),
+        ),
+      ),
+    );
+  const savedIds = new Set(saved.map((row) => row.id));
+  const keys = unique
+    .filter((upload) => !savedIds.has(upload.id))
+    .map((upload) => upload.storageKey);
+
+  if (keys.length) {
+    await deleteObjects(keys).catch(() => {});
+  }
+
+  await deleteReservations(
+    userId,
+    unique.map((upload) => upload.id),
+  );
 }
 
-// Step 1 of an upload: lock the quota budget, reserve the declared size, then
-// hand the browser a presigned POST whose policy cannot exceed that size.
-export async function createUpload(input: {
-  name: string;
-  size: number;
-}): Promise<{
+type UploadCreateResult = {
   error?: string;
   id?: string;
   name?: string;
   url?: string;
   fields?: Record<string, string>;
-}> {
+};
+
+// Step 1 of uploads: lock the quota budget once, reserve all declared sizes
+// that fit, then hand the browser presigned POSTs whose policy cannot exceed
+// each size. Results follow the input order.
+export async function createUploads(
+  inputs: { name: string; size: number }[],
+): Promise<{ error?: string; results: UploadCreateResult[] }> {
   const userId = await currentUserId();
+  const list = Array.isArray(inputs) ? inputs : [];
 
   if (!userId) {
-    return { error: "Unauthorized" };
+    return {
+      error: "Unauthorized",
+      results: list.map(() => ({ error: "Unauthorized" })),
+    };
   }
 
-  if (!Number.isSafeInteger(input.size) || input.size < 1) {
-    return { error: "No file provided" };
+  if (!list.length) {
+    return { results: [] };
   }
 
+  const results: UploadCreateResult[] = list.map(() => ({}));
   const { maxUploadSizeBytes, storageCapacityBytes } =
     await getStoredAppSettings();
 
-  if (input.size > maxUploadSizeBytes) {
-    return { error: `File is larger than ${formatBytes(maxUploadSizeBytes)}` };
-  }
+  type Candidate = {
+    index: number;
+    id: string;
+    name: string;
+    storageKey: string;
+    size: number;
+  };
+  const candidates: Candidate[] = [];
 
-  const id = crypto.randomUUID();
-  const name = sanitizeFileName(input.name);
-  const storageKey = storageKeyFor(userId, id, name);
+  list.forEach((input, index) => {
+    if (
+      !input ||
+      typeof input.name !== "string" ||
+      !Number.isSafeInteger(input.size) ||
+      input.size < 1
+    ) {
+      results[index] = { error: "No file provided" };
+      return;
+    }
+
+    if (input.size > maxUploadSizeBytes) {
+      results[index] = {
+        error: `File is larger than ${formatBytes(maxUploadSizeBytes)}`,
+      };
+      return;
+    }
+
+    const id = crypto.randomUUID();
+    const name = sanitizeFileName(input.name);
+
+    candidates.push({
+      index,
+      id,
+      name,
+      storageKey: storageKeyFor(userId, id, name),
+      size: input.size,
+    });
+  });
+
+  if (!candidates.length) {
+    return { results };
+  }
 
   await ensureBucket();
 
@@ -172,7 +259,11 @@ export async function createUpload(input: {
       .for("update");
 
     if (!account) {
-      return { error: "Account not found", expiredKeys: [] };
+      return {
+        error: "Account not found",
+        expiredKeys: [] as string[],
+        accepted: [] as Candidate[],
+      };
     }
 
     const now = new Date();
@@ -200,14 +291,8 @@ export async function createUpload(input: {
 
     const usedByUser =
       Number(usedRow?.bytes ?? 0) + Number(reservedRow?.bytes ?? 0);
-
-    if (usedByUser + input.size > account.quotaBytes) {
-      const available = Math.max(0, account.quotaBytes - usedByUser);
-      return {
-        error: `Storage quota exceeded. ${formatBytes(available)} available.`,
-        expiredKeys,
-      };
-    }
+    let availableUser = Math.max(0, account.quotaBytes - usedByUser);
+    let availableServer = Number.POSITIVE_INFINITY;
 
     if (storageCapacityBytes > 0) {
       const [serverFiles] = await tx
@@ -222,176 +307,366 @@ export async function createUpload(input: {
       const serverUsed =
         Number(serverFiles?.bytes ?? 0) + Number(serverReserved?.bytes ?? 0);
 
-      if (serverUsed + input.size > storageCapacityBytes) {
-        return { error: "Server storage is full.", expiredKeys };
-      }
+      availableServer = Math.max(0, storageCapacityBytes - serverUsed);
     }
 
-    await tx.insert(uploadReservation).values({
-      id,
-      userId,
-      sizeBytes: input.size,
-      storageKey,
-      expiresAt: new Date(now.getTime() + UPLOAD_RESERVATION_TTL_MS),
-    });
+    const accepted: Candidate[] = [];
 
-    return { expiredKeys };
+    for (const candidate of candidates) {
+      if (candidate.size > availableUser) {
+        results[candidate.index] = {
+          error: `Storage quota exceeded. ${formatBytes(availableUser)} available.`,
+        };
+        continue;
+      }
+
+      if (candidate.size > availableServer) {
+        results[candidate.index] = { error: "Server storage is full." };
+        continue;
+      }
+
+      accepted.push(candidate);
+      availableUser -= candidate.size;
+      availableServer -= candidate.size;
+    }
+
+    if (accepted.length) {
+      await tx.insert(uploadReservation).values(
+        accepted.map((candidate) => ({
+          id: candidate.id,
+          userId,
+          sizeBytes: candidate.size,
+          storageKey: candidate.storageKey,
+          expiresAt: new Date(now.getTime() + UPLOAD_RESERVATION_TTL_MS),
+        })),
+      );
+    }
+
+    return { expiredKeys, accepted };
   });
 
   // Delete expired objects after commit: an expired upload can no longer be
   // completed, so its bytes are untracked and must not linger on disk.
-  await Promise.all(
-    reserved.expiredKeys.map((key) => deleteObject(key).catch(() => {})),
-  );
+  if (reserved.expiredKeys.length) {
+    await deleteObjects(reserved.expiredKeys).catch(() => {});
+  }
 
   revalidatePath("/dashboard");
 
   if (reserved.error) {
-    return { error: reserved.error };
+    for (const candidate of candidates) {
+      results[candidate.index] = { error: reserved.error };
+    }
+    return { results };
   }
 
-  try {
-    const { url, fields } = await createUploadUrl(storageKey, input.size);
-    return { id, name, url, fields };
-  } catch {
-    await deleteReservation(userId, id);
-    return { error: "Could not start upload." };
+  const signed = await Promise.all(
+    reserved.accepted.map(async (candidate) => {
+      try {
+        const { url, fields } = await createUploadUrl(
+          candidate.storageKey,
+          candidate.size,
+        );
+        return { candidate, url, fields };
+      } catch {
+        return { candidate, url: undefined, fields: undefined };
+      }
+    }),
+  );
+  const failedIds: string[] = [];
+
+  for (const entry of signed) {
+    if (entry.url && entry.fields) {
+      results[entry.candidate.index] = {
+        id: entry.candidate.id,
+        name: entry.candidate.name,
+        url: entry.url,
+        fields: entry.fields,
+      };
+    } else {
+      failedIds.push(entry.candidate.id);
+      results[entry.candidate.index] = { error: "Could not start upload." };
+    }
   }
+
+  await deleteReservations(userId, failedIds);
+
+  return { results };
 }
 
-export async function cancelUpload(id: string): Promise<{ error?: string }> {
+export async function cancelUploads(
+  ids: string[],
+): Promise<{ error?: string }> {
   const userId = await currentUserId();
 
   if (!userId) {
     return { error: "Unauthorized" };
   }
 
-  if (!FILE_ID.test(id)) {
+  const fileIds = normalizeFileIds(ids);
+
+  if (!fileIds.length) {
     return {};
   }
 
-  await deleteReservation(userId, id);
+  await deleteReservations(userId, fileIds);
   revalidatePath("/", "layout");
   return {};
 }
 
-// Step 2: the object exists, so verify it and record metadata. The type comes
-// from the bytes, never from the browser: known formats use file-type, unknown
-// ones fall back to text/plain or application/octet-stream.
-export async function completeUpload(input: {
-  id: string;
-  name: string;
-}): Promise<{ error?: string }> {
+// Step 2: the objects exist, so verify them and record metadata in one batch.
+// Types come from the bytes, never from the browser: known formats use
+// file-type, unknown ones fall back to text/plain or application/octet-stream.
+// Results follow the input order.
+export async function completeUploads(
+  inputs: { id: string; name: string }[],
+): Promise<{ error?: string; results: { id: string; error?: string }[] }> {
   const userId = await currentUserId();
+  const list = Array.isArray(inputs) ? inputs : [];
+  const results: { id: string; error?: string }[] = list.map((input) => ({
+    id: input?.id ?? "",
+  }));
 
   if (!userId) {
-    return { error: "Unauthorized" };
+    return {
+      error: "Unauthorized",
+      results: results.map((result) => ({
+        ...result,
+        error: "Unauthorized",
+      })),
+    };
   }
 
-  if (!FILE_ID.test(input.id)) {
-    return { error: "Upload not found" };
+  if (!list.length) {
+    return { results };
   }
 
-  const [existing] = await db
-    .select({ id: file.id })
-    .from(file)
-    .where(and(eq(file.id, input.id), eq(file.userId, userId)))
-    .limit(1);
+  const firstIndexOf = new Map<string, number>();
+  const duplicateOf = new Map<number, number>();
+  const unique: { id: string; name: string; index: number }[] = [];
 
-  if (existing) {
-    return {};
-  }
+  list.forEach((input, index) => {
+    const id = typeof input?.id === "string" ? input.id : "";
 
-  const name = sanitizeFileName(input.name);
-  const storageKey = storageKeyFor(userId, input.id, name);
-  const size = await objectSize(storageKey);
+    if (!FILE_ID.test(id)) {
+      results[index].error = "Upload not found";
+      return;
+    }
 
-  if (size === null || size < 1) {
-    await deleteReservation(userId, input.id);
-    return { error: "Upload not found" };
-  }
+    const firstIndex = firstIndexOf.get(id);
 
-  const { maxUploadSizeBytes } = await getStoredAppSettings();
+    if (firstIndex !== undefined) {
+      duplicateOf.set(index, firstIndex);
+      return;
+    }
 
-  if (size > maxUploadSizeBytes) {
-    await cleanupFailedUpload(userId, input.id, storageKey);
-    return { error: `File is larger than ${formatBytes(maxUploadSizeBytes)}` };
-  }
+    firstIndexOf.set(id, index);
+    unique.push({
+      id,
+      name: typeof input?.name === "string" ? input.name : "",
+      index,
+    });
+  });
 
-  const head = await readObjectHead(storageKey, SNIFF_BYTES).catch(() => null);
-  const detected = head && (await fileTypeFromBuffer(head));
-  const mimeType = detected
-    ? safeMimeType(detected.mime)
-    : head && !(await isBinaryFile(Buffer.from(head)))
-      ? "text/plain"
-      : "application/octet-stream";
-
-  try {
-    const saved = await db.transaction(async (tx) => {
-      const now = new Date();
-      const [reservation] = await tx
-        .select({
-          sizeBytes: uploadReservation.sizeBytes,
-          expiresAt: uploadReservation.expiresAt,
-        })
-        .from(uploadReservation)
+  const existingRows = unique.length
+    ? await db
+        .select({ id: file.id })
+        .from(file)
         .where(
           and(
-            eq(uploadReservation.id, input.id),
-            eq(uploadReservation.userId, userId),
+            eq(file.userId, userId),
+            inArray(
+              file.id,
+              unique.map((entry) => entry.id),
+            ),
           ),
         )
-        .for("update");
+    : [];
+  const existingIds = new Set(existingRows.map((row) => row.id));
+  const pending = unique.filter((entry) => !existingIds.has(entry.id));
 
-      if (!reservation || reservation.expiresAt <= now) {
-        return { error: "Upload expired. Try again." };
+  const [{ maxUploadSizeBytes }, uploadConcurrency] = await Promise.all([
+    getStoredAppSettings(),
+    getUserUploadConcurrency(userId),
+  ]);
+
+  type ReadyUpload = {
+    id: string;
+    index: number;
+    name: string;
+    storageKey: string;
+    size: number;
+    mimeType: string;
+  };
+  const ready: ReadyUpload[] = [];
+  const reservationOnlyIds: string[] = [];
+  const cleanupItems: { id: string; storageKey: string }[] = [];
+
+  await pMap(
+    pending,
+    async (entry) => {
+      const name = sanitizeFileName(entry.name);
+      const storageKey = storageKeyFor(userId, entry.id, name);
+      const size = await objectSize(storageKey);
+
+      if (size === null || size < 1) {
+        results[entry.index].error = "Upload not found";
+        reservationOnlyIds.push(entry.id);
+        return;
       }
 
-      if (size > reservation.sizeBytes) {
-        return { error: "File changed during upload." };
+      if (size > maxUploadSizeBytes) {
+        results[entry.index].error =
+          `File is larger than ${formatBytes(maxUploadSizeBytes)}`;
+        cleanupItems.push({ id: entry.id, storageKey });
+        return;
       }
 
-      const [inserted] = await tx
-        .insert(file)
-        .values({
-          id: input.id,
-          userId,
-          name,
-          mimeType,
-          size,
-          storageKey,
-          lastViewedAt: now,
-        })
-        .onConflictDoNothing()
-        .returning({ id: file.id });
+      const head = await readObjectHead(storageKey, SNIFF_BYTES).catch(
+        () => null,
+      );
+      const detected = head && (await fileTypeFromBuffer(head));
+      const mimeType = detected
+        ? safeMimeType(detected.mime)
+        : head && !(await isBinaryFile(Buffer.from(head)))
+          ? "text/plain"
+          : "application/octet-stream";
 
-      if (!inserted) {
-        return { error: "Could not save upload." };
+      ready.push({
+        id: entry.id,
+        index: entry.index,
+        name,
+        storageKey,
+        size,
+        mimeType,
+      });
+    },
+    { concurrency: uploadConcurrency },
+  );
+
+  let savedCount = 0;
+
+  if (ready.length) {
+    try {
+      const outcome = await db.transaction(async (tx) => {
+        const now = new Date();
+        const reservations = await tx
+          .select({
+            id: uploadReservation.id,
+            sizeBytes: uploadReservation.sizeBytes,
+            expiresAt: uploadReservation.expiresAt,
+          })
+          .from(uploadReservation)
+          .where(
+            and(
+              eq(uploadReservation.userId, userId),
+              inArray(
+                uploadReservation.id,
+                ready.map((upload) => upload.id),
+              ),
+            ),
+          )
+          .for("update");
+        const reservationById = new Map(
+          reservations.map((reservation) => [reservation.id, reservation]),
+        );
+        const accepted: ReadyUpload[] = [];
+        const failed: { upload: ReadyUpload; error: string }[] = [];
+
+        for (const upload of ready) {
+          const reservation = reservationById.get(upload.id);
+
+          if (!reservation || reservation.expiresAt <= now) {
+            failed.push({ upload, error: "Upload expired. Try again." });
+            continue;
+          }
+
+          if (upload.size > reservation.sizeBytes) {
+            failed.push({ upload, error: "File changed during upload." });
+            continue;
+          }
+
+          accepted.push(upload);
+        }
+
+        const inserted = accepted.length
+          ? await tx
+              .insert(file)
+              .values(
+                accepted.map((upload) => ({
+                  id: upload.id,
+                  userId,
+                  name: upload.name,
+                  mimeType: upload.mimeType,
+                  size: upload.size,
+                  storageKey: upload.storageKey,
+                  lastViewedAt: now,
+                })),
+              )
+              .onConflictDoNothing()
+              .returning({ id: file.id })
+          : [];
+        const insertedIds = new Set(inserted.map((row) => row.id));
+        const insertedUploads = accepted.filter((upload) =>
+          insertedIds.has(upload.id),
+        );
+        const conflicted = accepted.filter(
+          (upload) => !insertedIds.has(upload.id),
+        );
+
+        if (insertedUploads.length) {
+          await tx.delete(uploadReservation).where(
+            and(
+              eq(uploadReservation.userId, userId),
+              inArray(
+                uploadReservation.id,
+                insertedUploads.map((upload) => upload.id),
+              ),
+            ),
+          );
+        }
+
+        return { failed, conflicted, inserted: insertedUploads };
+      });
+
+      for (const item of outcome.failed) {
+        results[item.upload.index].error = item.error;
+        cleanupItems.push({
+          id: item.upload.id,
+          storageKey: item.upload.storageKey,
+        });
       }
 
-      await tx
-        .delete(uploadReservation)
-        .where(eq(uploadReservation.id, input.id));
+      for (const upload of outcome.conflicted) {
+        results[upload.index].error = "Could not save upload.";
+        cleanupItems.push({ id: upload.id, storageKey: upload.storageKey });
+      }
 
-      return {};
-    });
-
-    if (saved.error) {
-      await cleanupFailedUpload(userId, input.id, storageKey);
-      return saved;
+      savedCount = outcome.inserted.length;
+    } catch {
+      // The bytes are already in storage; remove them so a failed upload does
+      // not leave an object nobody can see or delete.
+      for (const upload of ready) {
+        results[upload.index].error = "Could not save upload.";
+        cleanupItems.push({ id: upload.id, storageKey: upload.storageKey });
+      }
     }
-  } catch {
-    // The bytes are already in storage; remove them so a failed upload does
-    // not leave an object nobody can see or delete.
-    await cleanupFailedUpload(userId, input.id, storageKey);
-    return { error: "Could not save upload." };
   }
 
-  revalidatePath("/");
-  revalidatePath("/recent");
-  revalidatePath("/", "layout");
+  await deleteReservations(userId, reservationOnlyIds);
+  await cleanupFailedUploads(userId, cleanupItems);
 
-  return {};
+  if (savedCount > 0) {
+    revalidatePath("/");
+    revalidatePath("/recent");
+    revalidatePath("/", "layout");
+  }
+
+  for (const [duplicateIndex, firstIndex] of duplicateOf) {
+    results[duplicateIndex] = { ...results[firstIndex] };
+  }
+
+  return { results };
 }
 
 export async function renameFile(
@@ -454,6 +729,43 @@ export async function setStarred(
   revalidatePath(`/files/${id}/preview`);
 
   return {};
+}
+
+export async function setStarredMany(
+  ids: string[],
+  starred: boolean,
+): Promise<BulkFileResult> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  const fileIds = normalizeFileIds(ids);
+
+  if (!fileIds.length) {
+    return { ids: [] };
+  }
+
+  const rows = await db
+    .update(file)
+    .set({ starredAt: starred ? new Date() : null })
+    .where(and(eq(file.userId, userId), inArray(file.id, fileIds)))
+    .returning({ id: file.id });
+  const updatedIds = rows.map((row) => row.id);
+
+  if (!updatedIds.length) {
+    return { ids: [] };
+  }
+
+  revalidatePath("/");
+  revalidatePath("/starred");
+
+  for (const id of updatedIds) {
+    revalidatePath(`/files/${id}/preview`);
+  }
+
+  return { ids: updatedIds };
 }
 
 // Marks a file as opened. Recency is not critical, so failures stay silent.
@@ -589,16 +901,56 @@ export async function revokeShare(id: string): Promise<{ error?: string }> {
   return {};
 }
 
-// Soft delete: the row and its bytes stay, but every active view hides it. The
-// share token is revoked so a trashed file cannot be opened by an old link.
-export async function trashFile(id: string): Promise<{ error?: string }> {
+export async function revokeShares(ids: string[]): Promise<BulkFileResult> {
   const userId = await currentUserId();
 
   if (!userId) {
     return { error: "Unauthorized" };
   }
 
-  const [row] = await db
+  const fileIds = normalizeFileIds(ids);
+
+  if (!fileIds.length) {
+    return { ids: [] };
+  }
+
+  const rows = await db
+    .update(file)
+    .set({ shareToken: null, shareExpiresAt: null, sharePasswordHash: null })
+    .where(and(eq(file.userId, userId), inArray(file.id, fileIds)))
+    .returning({ id: file.id });
+  const revokedIds = rows.map((row) => row.id);
+
+  if (!revokedIds.length) {
+    return { ids: [] };
+  }
+
+  revalidatePath("/");
+  revalidatePath("/shared");
+
+  for (const id of revokedIds) {
+    revalidatePath(`/files/${id}/preview`);
+  }
+
+  return { ids: revokedIds };
+}
+
+// Soft delete: the rows and their bytes stay, but every active view hides them.
+// Share tokens are revoked so trashed files cannot be opened by old links.
+export async function trashFiles(ids: string[]): Promise<BulkFileResult> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  const fileIds = normalizeFileIds(ids);
+
+  if (!fileIds.length) {
+    return { ids: [] };
+  }
+
+  const rows = await db
     .update(file)
     .set({
       deletedAt: new Date(),
@@ -607,73 +959,98 @@ export async function trashFile(id: string): Promise<{ error?: string }> {
       sharePasswordHash: null,
     })
     .where(
-      and(eq(file.id, id), eq(file.userId, userId), isNull(file.deletedAt)),
+      and(
+        eq(file.userId, userId),
+        inArray(file.id, fileIds),
+        isNull(file.deletedAt),
+      ),
     )
     .returning({ id: file.id });
+  const trashedIds = rows.map((row) => row.id);
 
-  if (!row) {
-    return { error: "File not found" };
+  if (trashedIds.length) {
+    revalidateFilePages(trashedIds);
   }
 
-  revalidateFilePages(id);
-
-  return {};
+  return { ids: trashedIds };
 }
 
-export async function restoreFile(id: string): Promise<{ error?: string }> {
+export async function restoreFiles(ids: string[]): Promise<BulkFileResult> {
   const userId = await currentUserId();
 
   if (!userId) {
     return { error: "Unauthorized" };
   }
 
-  const [row] = await db
+  const fileIds = normalizeFileIds(ids);
+
+  if (!fileIds.length) {
+    return { ids: [] };
+  }
+
+  const rows = await db
     .update(file)
     .set({ deletedAt: null })
     .where(
-      and(eq(file.id, id), eq(file.userId, userId), isNotNull(file.deletedAt)),
+      and(
+        eq(file.userId, userId),
+        inArray(file.id, fileIds),
+        isNotNull(file.deletedAt),
+      ),
     )
     .returning({ id: file.id });
+  const restoredIds = rows.map((row) => row.id);
 
-  if (!row) {
-    return { error: "File not found" };
+  if (restoredIds.length) {
+    revalidateFilePages(restoredIds);
   }
 
-  revalidateFilePages(id);
-
-  return {};
+  return { ids: restoredIds };
 }
 
-// Only rows already in the trash can be purged, so an id alone cannot skip it.
-export async function deleteFileForever(
-  id: string,
-): Promise<{ error?: string }> {
+// Only rows already in the trash can be purged, so ids alone cannot skip it.
+export async function deleteFilesForever(
+  ids: string[],
+): Promise<BulkFileResult> {
   const userId = await currentUserId();
 
   if (!userId) {
     return { error: "Unauthorized" };
   }
 
-  const [row] = await db
-    .select({ storageKey: file.storageKey })
-    .from(file)
-    .where(
-      and(eq(file.id, id), eq(file.userId, userId), isNotNull(file.deletedAt)),
-    )
-    .limit(1);
+  const fileIds = normalizeFileIds(ids);
 
-  if (!row) {
-    return { error: "File is not in the trash" };
+  if (!fileIds.length) {
+    return { ids: [] };
   }
 
-  // Object delete is idempotent, so a retry after a failed row delete is safe.
-  await deleteObject(row.storageKey);
-  await db.delete(file).where(and(eq(file.id, id), eq(file.userId, userId)));
+  const rows = await db
+    .select({ id: file.id, storageKey: file.storageKey })
+    .from(file)
+    .where(
+      and(
+        eq(file.userId, userId),
+        inArray(file.id, fileIds),
+        isNotNull(file.deletedAt),
+      ),
+    );
 
-  revalidateFilePages(id);
+  if (!rows.length) {
+    return { ids: [] };
+  }
+
+  const rowIds = rows.map((row) => row.id);
+
+  // Object delete is idempotent, so a retry after a failed row delete is safe.
+  await deleteObjects(rows.map((row) => row.storageKey));
+  await db
+    .delete(file)
+    .where(and(eq(file.userId, userId), inArray(file.id, rowIds)));
+
+  revalidateFilePages(rowIds);
   revalidatePath("/", "layout");
 
-  return {};
+  return { ids: rowIds };
 }
 
 export async function emptyTrash(): Promise<{ error?: string }> {
@@ -692,9 +1069,7 @@ export async function emptyTrash(): Promise<{ error?: string }> {
     return {};
   }
 
-  for (const row of rows) {
-    await deleteObject(row.storageKey);
-  }
+  await deleteObjects(rows.map((row) => row.storageKey));
 
   await db
     .delete(file)

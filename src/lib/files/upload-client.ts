@@ -4,7 +4,7 @@ export function postToStorage(
   url: string,
   fields: Record<string, string>,
   file: File,
-  onProgress?: (progress: number) => void,
+  onProgress?: (progress: number, loadedBytes: number) => void,
 ) {
   return new Promise<string | undefined>((resolve) => {
     const body = new FormData();
@@ -18,8 +18,12 @@ export function postToStorage(
     xhr.open("POST", url);
     if (onProgress) {
       xhr.upload.onprogress = (event) => {
-        if (!event.lengthComputable) return;
-        onProgress(Math.round((event.loaded / event.total) * 100));
+        if (!event.lengthComputable || event.total < 1) return;
+        const fraction = event.loaded / event.total;
+        onProgress(
+          Math.round(fraction * 100),
+          Math.min(file.size, Math.round(fraction * file.size)),
+        );
       };
     }
     xhr.onload = () =>

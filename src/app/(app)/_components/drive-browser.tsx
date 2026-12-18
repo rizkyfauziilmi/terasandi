@@ -45,7 +45,7 @@ import {
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { renameFile, setStarred, trashFile } from "@/app/(app)/actions";
+import { renameFile, setStarred, trashFiles } from "@/app/(app)/actions";
 import { FILE_TOAST_ID, type FileRecord } from "@/lib/files/record";
 import { notifyError, notifyInfo, notifySuccess } from "@/lib/ui/notify";
 
@@ -170,9 +170,11 @@ function RenameFileDialog({
 export function DriveBrowser({
   files: allFiles,
   maxFileSizeBytes,
+  uploadConcurrency,
 }: {
   files: FileRecord[];
   maxFileSizeBytes: number;
+  uploadConcurrency: number;
 }) {
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -281,17 +283,16 @@ export function DriveBrowser({
   async function confirmDelete() {
     if (!deleteTargets || isDeleting) return;
 
+    const targets = deleteTargets;
+
     setIsDeleting(true);
 
-    const results = await Promise.all(
-      deleteTargets.map((target) =>
-        trashFile(target.id).catch(() => ({
-          error: "Could not move file to trash.",
-        })),
-      ),
+    const result = await trashFiles(targets.map((target) => target.id)).catch(
+      () => ({ error: "Could not move file to trash.", ids: [] }),
     );
-    const trashed = deleteTargets.filter((_, index) => !results[index].error);
-    const failed = deleteTargets.length - trashed.length;
+    const trashedIds = new Set(result.ids ?? []);
+    const trashed = targets.filter((target) => trashedIds.has(target.id));
+    const failed = targets.length - trashed.length;
 
     setIsDeleting(false);
     setDeleteTargets(null);
@@ -309,7 +310,7 @@ export function DriveBrowser({
       notifyError(
         trashed.length === 0
           ? "No files were moved to trash."
-          : `${trashed.length} of ${deleteTargets.length} files moved to trash.`,
+          : `${trashed.length} of ${targets.length} files moved to trash.`,
         FILE_TOAST_ID,
       );
       return;
@@ -394,6 +395,7 @@ export function DriveBrowser({
         open={uploadOpen}
         onOpenChange={handleUploadOpenChange}
         maxFileSizeBytes={maxFileSizeBytes}
+        uploadConcurrency={uploadConcurrency}
         initialFiles={droppedFiles}
       />
 

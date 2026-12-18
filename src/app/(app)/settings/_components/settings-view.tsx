@@ -8,6 +8,7 @@ import { parseUser } from "@/lib/user/profile";
 import { AppearanceCard } from "./appearance-card";
 import { AppSettingsCard } from "./app-settings-card";
 import { ProfileCard } from "./profile-card";
+import { UploadSettingsCard } from "./upload-settings-card";
 
 export function SettingsView() {
   const { data: session } = authClient.useSession();
@@ -24,6 +25,8 @@ export function SettingsView() {
       <ProfileCard />
 
       <AppearanceCard />
+
+      <UploadSettingsCard />
 
       {currentUser.isAdmin ? <AppSettingsCard /> : null}
     </>

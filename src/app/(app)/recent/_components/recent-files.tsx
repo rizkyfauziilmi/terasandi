@@ -4,7 +4,7 @@ import { ClockIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import type { RowSelectionState, SortingState } from "@tanstack/react-table";
 
-import { trashFile } from "@/app/(app)/actions";
+import { trashFiles } from "@/app/(app)/actions";
 import { MoveToTrashDialog } from "@/app/(app)/_components/move-to-trash-dialog";
 import {
   DataTable,
@@ -55,14 +55,11 @@ export function RecentFiles({ files }: { files: FileRecord[] }) {
 
     setIsDeleting(true);
 
-    const results = await Promise.all(
-      targets.map((target) =>
-        trashFile(target.id).catch(() => ({
-          error: "Could not move file to trash.",
-        })),
-      ),
+    const result = await trashFiles(targets.map((target) => target.id)).catch(
+      () => ({ error: "Could not move file to trash.", ids: [] }),
     );
-    const trashed = targets.filter((_, index) => !results[index].error);
+    const trashedIds = new Set(result.ids ?? []);
+    const trashed = targets.filter((target) => trashedIds.has(target.id));
     const failed = targets.length - trashed.length;
 
     setIsDeleting(false);
