@@ -2,14 +2,19 @@
 
 import { createColumnHelper } from "@tanstack/react-table";
 import {
+  BanIcon,
   CircleCheckIcon,
   HardDriveIcon,
   KeyRoundIcon,
+  MonitorSmartphoneIcon,
   MoreHorizontalIcon,
   ShieldCheckIcon,
+  UserCheckIcon,
   UserCogIcon,
   UserMinusIcon,
+  UserRoundPenIcon,
 } from "lucide-react";
+import Link from "next/link";
 
 import {
   createDataTableSelectColumn,
@@ -26,10 +31,20 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { formatBytes } from "@/lib/files/record";
 import type { UserStorageSummary } from "@/lib/queries/storage";
 import { parseUser } from "@/lib/user/profile";
-import type { ConfirmAction, ManagedUser, UserRole } from "./user-types";
+import {
+  isUserBanned,
+  type ConfirmAction,
+  type ManagedUser,
+  type UserRole,
+} from "./user-types";
 
 export type UserTableRow = {
   member: ManagedUser;
@@ -42,6 +57,8 @@ type UserColumnActions = {
   onRoleChange: (member: ManagedUser, role: UserRole) => void;
   onQuotaChange: (member: ManagedUser) => void;
   onResetPassword: (member: ManagedUser) => void;
+  onBan: (member: ManagedUser) => void;
+  onImpersonate: (member: ManagedUser) => void;
   onConfirm: (action: ConfirmAction) => void;
 };
 
@@ -61,10 +78,15 @@ function UserRowActions({
   onRoleChange,
   onQuotaChange,
   onResetPassword,
+  onBan,
+  onImpersonate,
   onConfirm,
 }: UserColumnActions & { row: UserTableRow }) {
   const memberUser = parseUser(row.member);
   const memberIsAdmin = memberUser.isAdmin;
+  const memberIsBanned = isUserBanned(row.member);
+  const canImpersonate =
+    !row.isSelf && !row.isRoot && !memberIsAdmin && !memberIsBanned;
 
   return (
     <DropdownMenu>
@@ -96,6 +118,18 @@ function UserRowActions({
             Make {memberIsAdmin ? "user" : "admin"}
           </DropdownMenuItem>
         ) : null}
+        {canImpersonate ? (
+          <DropdownMenuItem onClick={() => onImpersonate(row.member)}>
+            <UserRoundPenIcon />
+            Impersonate
+          </DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem
+          render={<Link href={`/dashboard/users/${row.member.id}`} />}
+        >
+          <MonitorSmartphoneIcon />
+          View sessions
+        </DropdownMenuItem>
         <DropdownMenuItem
           onClick={() => onQuotaChange(row.member)}
           disabled={!row.storage}
@@ -108,13 +142,24 @@ function UserRowActions({
           Reset password
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onClick={() => onConfirm({ action: "revoke", user: row.member })}
-          disabled={row.isSelf}
-        >
-          <UserMinusIcon />
-          Revoke sessions
-        </DropdownMenuItem>
+        {!row.isRoot && !row.isSelf ? (
+          memberIsBanned ? (
+            <DropdownMenuItem
+              onClick={() => onConfirm({ action: "unban", user: row.member })}
+            >
+              <UserCheckIcon />
+              Unban user
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => onBan(row.member)}
+            >
+              <BanIcon />
+              Ban user
+            </DropdownMenuItem>
+          )
+        ) : null}
         {!row.isRoot ? (
           <DropdownMenuItem
             variant="destructive"
@@ -236,16 +281,40 @@ export function createUserColumns(actions: UserColumnActions) {
         cellClassName: "hidden md:table-cell",
       },
     }),
-    columnHelper.display({
+    columnHelper.accessor((row) => isUserBanned(row.member), {
       id: "status",
       enableSorting: false,
       header: "Status",
-      cell: () => (
-        <Badge variant="outline">
-          <CircleCheckIcon />
-          Active
-        </Badge>
-      ),
+      cell: ({ row }) => {
+        const member = row.original.member;
+
+        if (!isUserBanned(member)) {
+          return (
+            <Badge variant="outline">
+              <CircleCheckIcon />
+              Active
+            </Badge>
+          );
+        }
+
+        const expiresAt = member.banExpires
+          ? new Date(member.banExpires)
+          : null;
+        const detail = [
+          member.banReason || "No reason given",
+          expiresAt ? `Ends ${expiresAt.toLocaleString()}` : "Permanent",
+        ].join(" · ");
+
+        return (
+          <Tooltip>
+            <TooltipTrigger render={<Badge variant="destructive" />}>
+              <BanIcon />
+              Banned
+            </TooltipTrigger>
+            <TooltipContent>{detail}</TooltipContent>
+          </Tooltip>
+        );
+      },
       meta: {
         label: "Status",
         headerClassName: "hidden sm:table-cell",

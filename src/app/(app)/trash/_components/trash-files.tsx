@@ -28,6 +28,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -232,15 +233,11 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
 
   return (
     <>
-      <header className="flex flex-col gap-1">
-        <h1 className="font-heading text-2xl leading-snug font-semibold">
-          Trash
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Files you removed from My drive. Restore one to put it back, or delete
-          it forever.
-        </p>
-      </header>
+      <PageHeader
+        icon={Trash2Icon}
+        title="Trash"
+        description="Files you removed from My drive. Restore one to put it back, or delete it forever."
+      />
 
       <Card>
         <CardHeader className="border-b [.border-b]:pb-4">

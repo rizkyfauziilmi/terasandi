@@ -19,6 +19,7 @@ import { cn } from "cn";
 
 import { formatBytes } from "@/lib/files/record";
 import type { ServerStorageOverview } from "@/lib/queries/storage";
+import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -253,36 +254,30 @@ export function DashboardView({ storage }: { storage: ServerStorageOverview }) {
 
   return (
     <>
-      <header className="flex items-center gap-3">
-        <span className="flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
-          <LayoutDashboardIcon className="size-5" />
-        </span>
-        <div className="flex flex-col gap-0.5">
-          <h1 className="font-heading text-2xl leading-snug font-semibold">
-            Dashboard
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Storage, users, and server capacity at a glance.
-          </p>
-        </div>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Badge
-                variant={status.variant}
-                className={cn("ml-auto gap-1.5", status.className)}
-              />
-            }
-          >
-            <StatusIcon />
-            {status.label}
-            {limited ? (
-              <span className="font-normal opacity-80">{percent}%</span>
-            ) : null}
-          </TooltipTrigger>
-          <TooltipContent>{status.detail}</TooltipContent>
-        </Tooltip>
-      </header>
+      <PageHeader
+        icon={LayoutDashboardIcon}
+        title="Dashboard"
+        description="Storage, users, and server capacity at a glance."
+        actions={
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Badge
+                  variant={status.variant}
+                  className={cn("gap-1.5", status.className)}
+                />
+              }
+            >
+              <StatusIcon />
+              {status.label}
+              {limited ? (
+                <span className="font-normal opacity-80">{percent}%</span>
+              ) : null}
+            </TooltipTrigger>
+            <TooltipContent>{status.detail}</TooltipContent>
+          </Tooltip>
+        }
+      />
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-12">
         <Card className="md:col-span-2 lg:col-span-7">

@@ -1,5 +1,8 @@
 "use client";
 
+import { SettingsIcon } from "lucide-react";
+
+import { PageHeader } from "@/components/page-header";
 import { authClient } from "@/lib/auth/client";
 import { parseUser } from "@/lib/user/profile";
 import { AppearanceCard } from "./appearance-card";
@@ -12,14 +15,11 @@ export function SettingsView() {
 
   return (
     <>
-      <header className="flex flex-col gap-1">
-        <h1 className="font-heading text-2xl leading-snug font-semibold">
-          Settings
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Manage your account and this server.
-        </p>
-      </header>
+      <PageHeader
+        icon={SettingsIcon}
+        title="Settings"
+        description="Manage your account and this server."
+      />
 
       <ProfileCard />
 
