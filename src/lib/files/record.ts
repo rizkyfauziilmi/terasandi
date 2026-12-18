@@ -80,17 +80,10 @@ export const MAX_STORAGE_QUOTA_GB = 1048576;
 export const MAX_UPLOAD_SIZE_GB = 1024;
 export const MAX_STORAGE_CAPACITY_GB = 1048576;
 
-const UNSAFE_NAME_CHARS = /[/\\\u0000-\u001f\u007f]/g;
 const MIME_TYPE = /^[\w.+-]+\/[\w.+-]+$/;
 
 export function safeMimeType(mimeType: string) {
   return MIME_TYPE.test(mimeType) ? mimeType : "application/octet-stream";
-}
-
-export function sanitizeFileName(name: string) {
-  const cleaned = name.replace(UNSAFE_NAME_CHARS, "-").trim().slice(0, 255);
-
-  return cleaned || "untitled";
 }
 
 export function extensionOf(name: string) {
