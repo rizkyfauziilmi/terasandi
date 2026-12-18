@@ -1,7 +1,6 @@
 "use server";
 
 import { APIError } from "better-auth/api";
-import { fileTypeFromBuffer } from "file-type";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 
@@ -13,7 +12,8 @@ import {
   deleteObject,
   ensureBucket,
   objectSize,
-  readObjectHead,
+  readObject,
+  writeObject,
 } from "@/lib/files/storage";
 import {
   getStoredAppSettings,
@@ -21,16 +21,18 @@ import {
 } from "@/lib/settings/app-settings";
 import {
   AVATAR_MAX_BYTES,
+  AVATAR_MIME_TYPES,
+  AVATAR_OUTPUT_EXTENSION,
   avatarExtensionForMime,
   avatarImageUrl,
   avatarStorageKey,
+  avatarUploadKey,
   parseAvatarExtension,
   parseAvatarUrl,
 } from "@/lib/user/avatar";
+import { normalizeAvatar } from "@/lib/user/avatar-image";
 import { updateAppSettingsSchema } from "./_components/app-settings-schema";
 import { profileSchema } from "./_components/profile-schema";
-
-const AVATAR_SNIFF_BYTES = 4100;
 
 export async function getAppSettings(): Promise<{
   error?: string;
@@ -164,7 +166,7 @@ export async function createAvatarUpload(input: {
     await ensureBucket();
 
     const { url, fields } = await createUploadUrl(
-      avatarStorageKey(currentUser.id, ext),
+      avatarUploadKey(currentUser.id, ext),
       AVATAR_MAX_BYTES,
     );
 
@@ -189,34 +191,46 @@ export async function completeAvatarUpload(input: {
     return { error: "Use a PNG, JPG, WebP or GIF image." };
   }
 
-  const storageKey = avatarStorageKey(currentUser.id, ext);
-  const size = await objectSize(storageKey).catch(() => null);
+  const uploadKey = avatarUploadKey(currentUser.id, ext);
+  const size = await objectSize(uploadKey).catch(() => null);
 
   if (size === null || size < 1) {
     return { error: "Upload not found." };
   }
 
   if (size > AVATAR_MAX_BYTES) {
-    await deleteObject(storageKey).catch(() => {});
+    await deleteObject(uploadKey).catch(() => {});
     return { error: `Image is larger than ${formatBytes(AVATAR_MAX_BYTES)}.` };
   }
 
-  const head = await readObjectHead(storageKey, AVATAR_SNIFF_BYTES).catch(
-    () => null,
-  );
-  const detected = head ? await fileTypeFromBuffer(head) : undefined;
+  const bytes = await readObject(uploadKey).catch(() => null);
+  const normalized = bytes ? await normalizeAvatar(bytes, ext) : null;
 
-  if (
-    !detected ||
-    detected.ext !== ext ||
-    !detected.mime.startsWith("image/")
-  ) {
-    await deleteObject(storageKey).catch(() => {});
+  if (!normalized) {
+    await deleteObject(uploadKey).catch(() => {});
     return { error: "File is not a valid image." };
   }
 
+  const normalizedKey = avatarStorageKey(
+    currentUser.id,
+    AVATAR_OUTPUT_EXTENSION,
+  );
+
+  try {
+    await writeObject(
+      normalizedKey,
+      normalized,
+      AVATAR_MIME_TYPES[AVATAR_OUTPUT_EXTENSION],
+    );
+  } catch {
+    await deleteObject(uploadKey).catch(() => {});
+    return { error: "Could not save profile photo." };
+  }
+
+  await deleteObject(uploadKey).catch(() => {});
+
   const previous = parseAvatarUrl(currentUser.image);
-  const image = avatarImageUrl(currentUser.id, ext);
+  const image = avatarImageUrl(currentUser.id, AVATAR_OUTPUT_EXTENSION);
 
   try {
     await auth.api.updateUser({
@@ -227,7 +241,11 @@ export async function completeAvatarUpload(input: {
     return { error: "Could not save profile photo." };
   }
 
-  if (previous && previous.userId === currentUser.id && previous.ext !== ext) {
+  if (
+    previous &&
+    previous.userId === currentUser.id &&
+    previous.ext !== AVATAR_OUTPUT_EXTENSION
+  ) {
     await deleteObject(avatarStorageKey(currentUser.id, previous.ext)).catch(
       () => {},
     );

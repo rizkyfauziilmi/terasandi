@@ -6,6 +6,7 @@ import {
   HeadBucketCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
+  PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
@@ -14,7 +15,8 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 const BUCKET = process.env.S3_BUCKET || "terasandi";
 
 // Presigned URLs are signed for S3_ENDPOINT, so it must be reachable from the
-// browser. The app server never proxies file bytes.
+// browser. Regular file bytes never pass through the app server (avatars are
+// the small exception, read briefly for sharp normalization).
 export const UPLOAD_URL_TTL_SECONDS = 10 * 60;
 export const READ_URL_TTL_SECONDS = 60 * 60;
 
@@ -145,4 +147,33 @@ export async function readObjectHead(key: string, bytes: number) {
   }
 
   return object.Body.transformToByteArray();
+}
+
+// Used for avatars only: the object has already been size-checked and is
+// re-encoded with sharp before being written back.
+export async function readObject(key: string) {
+  const object = await s3.send(
+    new GetObjectCommand({ Bucket: BUCKET, Key: key }),
+  );
+
+  if (!object.Body) {
+    return null;
+  }
+
+  return object.Body.transformToByteArray();
+}
+
+export async function writeObject(
+  key: string,
+  body: Uint8Array,
+  contentType: string,
+) {
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: BUCKET,
+      Key: key,
+      Body: body,
+      ContentType: contentType,
+    }),
+  );
 }

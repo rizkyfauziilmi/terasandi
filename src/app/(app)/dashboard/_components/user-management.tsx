@@ -21,6 +21,7 @@ import {
   useDataTable,
 } from "@/components/data-table";
 import { authClient } from "@/lib/auth/client";
+import { parseGbInput, toGbString } from "@/lib/files/gb-input";
 import { BYTES_PER_GB, formatBytes } from "@/lib/files/record";
 import type { UserStorageSummary } from "@/lib/queries/storage";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
@@ -51,6 +52,11 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group";
 import {
   Sheet,
   SheetContent,
@@ -529,10 +535,10 @@ function QuotaSheet({
     defaultValues: { quotaGb: "" },
   });
   const quotaInput = useWatch({ control: form.control, name: "quotaGb" });
-  const quotaValue = quotaInput.trim() === "" ? NaN : Number(quotaInput);
+  const quotaValue = quotaInput.trim() === "" ? NaN : parseGbInput(quotaInput);
   const belowUsage =
     storage !== undefined &&
-    Number.isInteger(quotaValue) &&
+    Number.isFinite(quotaValue) &&
     quotaValue * BYTES_PER_GB < storage.usedBytes;
 
   const openedUserId = useRef<string | null>(null);
@@ -547,7 +553,7 @@ function QuotaSheet({
     if (storage && openedUserId.current !== user.id) {
       openedUserId.current = user.id;
       form.reset({
-        quotaGb: String(Math.floor(storage.quotaBytes / BYTES_PER_GB)),
+        quotaGb: toGbString(storage.quotaBytes),
       });
     }
   }, [user, storage, form]);
@@ -580,15 +586,16 @@ function QuotaSheet({
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
                   <FieldLabel htmlFor="quota-gb">Quota (GB)</FieldLabel>
-                  <Input
-                    {...field}
-                    id="quota-gb"
-                    type="number"
-                    min={0}
-                    step={1}
-                    inputMode="numeric"
-                    aria-invalid={fieldState.invalid}
-                  />
+                  <InputGroup>
+                    <InputGroupInput
+                      {...field}
+                      id="quota-gb"
+                      type="text"
+                      inputMode="decimal"
+                      aria-invalid={fieldState.invalid}
+                    />
+                    <InputGroupAddon align="inline-end">GB</InputGroupAddon>
+                  </InputGroup>
                   {fieldState.invalid && (
                     <FieldError errors={[fieldState.error]} />
                   )}
@@ -742,7 +749,7 @@ export function UserManagement() {
       return;
     }
 
-    const quotaGb = Number(values.quotaGb);
+    const quotaGb = parseGbInput(values.quotaGb);
     setPending(true);
     const result = await updateUserQuota({
       userId: quotaUser.id,

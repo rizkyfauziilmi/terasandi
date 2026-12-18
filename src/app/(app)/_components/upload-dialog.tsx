@@ -128,7 +128,6 @@ async function uploadFile(
   const completed = await completeUpload({
     id: created.id,
     name: created.name ?? file.name,
-    type: file.type,
   });
 
   if (completed.error) {

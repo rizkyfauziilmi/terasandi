@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
+import { RateLimiterRedis } from "rate-limiter-flexible";
 
 import { getRedis } from "@/lib/redis";
 
@@ -67,17 +68,25 @@ export async function grantShareAccess(token: string, hash: string) {
   });
 }
 
-function failureKey(key: string) {
-  return `${FAILURE_KEY_PREFIX}${key}`;
+async function shareFailureLimiter() {
+  return new RateLimiterRedis({
+    storeClient: await getRedis(),
+    keyPrefix: FAILURE_KEY_PREFIX,
+    points: MAX_FAILURES,
+    duration: FAILURE_WINDOW_SECONDS,
+    // node-redis v4+ uses the newer API; without this the library calls the
+    // ioredis-style command helper that node-redis does not define.
+    useRedisPackage: true,
+  });
 }
 
 // Redis failing open keeps the link usable during an outage: the password hash
 // is still the real gate, and this limit only slows guessing down.
 export async function isShareLocked(key: string) {
   try {
-    const count = await (await getRedis()).get(failureKey(key));
+    const state = await (await shareFailureLimiter()).get(key);
 
-    return Number(count ?? 0) >= MAX_FAILURES;
+    return state !== null && state.consumedPoints >= MAX_FAILURES;
   } catch (error) {
     console.error("Could not read the share password limit", error);
     return false;
@@ -86,23 +95,18 @@ export async function isShareLocked(key: string) {
 
 export async function recordShareFailure(key: string) {
   try {
-    // MULTI keeps the counter and its TTL together; NX stops later failures
-    // from extending the window.
-    await (
-      await getRedis()
-    )
-      .multi()
-      .incr(failureKey(key))
-      .expire(failureKey(key), FAILURE_WINDOW_SECONDS, "NX")
-      .exec();
+    await (await shareFailureLimiter()).consume(key);
   } catch (error) {
-    console.error("Could not record a share password failure", error);
+    // RateLimiterRes is the normal rejection once the limit is exceeded.
+    if (error instanceof Error) {
+      console.error("Could not record a share password failure", error);
+    }
   }
 }
 
 export async function clearShareFailures(key: string) {
   try {
-    await (await getRedis()).del(failureKey(key));
+    await (await shareFailureLimiter()).delete(key);
   } catch (error) {
     console.error("Could not clear the share password limit", error);
   }

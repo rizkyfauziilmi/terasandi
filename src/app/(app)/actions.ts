@@ -3,6 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { fileTypeFromBuffer } from "file-type";
+import { isBinaryFile } from "isbinaryfile";
 import { revalidatePath } from "next/cache";
 
 import { db } from "@/db";
@@ -14,13 +15,13 @@ import {
   formatBytes,
   readResponse,
   safeMimeType,
-  sanitizeFileName,
   serializeFile,
   SHARE_EXPIRY_OPTIONS,
   SHARE_PASSWORD_MAX,
   SHARE_PASSWORD_MIN,
   type FileRecord,
 } from "@/lib/files/record";
+import { sanitizeFileName } from "@/lib/files/sanitize";
 import { getStoredAppSettings } from "@/lib/settings/app-settings";
 import { hashSharePassword } from "@/lib/files/share-access";
 import {
@@ -275,11 +276,11 @@ export async function cancelUpload(id: string): Promise<{ error?: string }> {
 }
 
 // Step 2: the object exists, so verify it and record metadata. The type comes
-// from the bytes, never from the browser.
+// from the bytes, never from the browser: known formats use file-type, unknown
+// ones fall back to text/plain or application/octet-stream.
 export async function completeUpload(input: {
   id: string;
   name: string;
-  type?: string;
 }): Promise<{ error?: string }> {
   const userId = await currentUserId();
 
@@ -319,9 +320,11 @@ export async function completeUpload(input: {
 
   const head = await readObjectHead(storageKey, SNIFF_BYTES).catch(() => null);
   const detected = head && (await fileTypeFromBuffer(head));
-  const mimeType = safeMimeType(
-    detected?.mime || input.type || "application/octet-stream",
-  );
+  const mimeType = detected
+    ? safeMimeType(detected.mime)
+    : head && !(await isBinaryFile(Buffer.from(head)))
+      ? "text/plain"
+      : "application/octet-stream";
 
   try {
     const saved = await db.transaction(async (tx) => {
