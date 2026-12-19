@@ -15,6 +15,7 @@ import {
 
 const ROUTE_LABELS: Record<string, string> = {
   dashboard: "Dashboard",
+  search: "Search",
   users: "Users",
   settings: "Settings",
 };

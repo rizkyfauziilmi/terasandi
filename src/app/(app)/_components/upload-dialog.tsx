@@ -3,13 +3,13 @@
 import {
   CheckIcon,
   FileWarningIcon,
+  FolderPlusIcon,
   Loader2Icon,
   PlusIcon,
   RefreshCwIcon,
   UploadIcon,
   XIcon,
 } from "lucide-react";
-import pMap from "p-map";
 import { useEffect, useRef, useState } from "react";
 import { mutate } from "swr";
 
@@ -46,25 +46,26 @@ import {
   cancelUploads,
   completeUploads,
   createUploads,
+  ensureUploadFolders,
 } from "@/app/(app)/actions";
 import { formatBytes } from "@/lib/files/record";
 import { postToStorage } from "@/lib/files/upload-client";
+import {
+  isUploadable,
+  queueUploadItems,
+  runUploadSession,
+  updateUploadItem,
+  uploadItemLabel,
+  type UploadItem,
+} from "@/lib/files/upload-session";
+import {
+  uploadEntryFromFile,
+  type UploadEntry,
+} from "@/lib/files/upload-entries";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
 
 import { useFileDrop } from "./use-file-drop";
 import { Input } from "@/components/ui/input";
-
-type UploadStatus =
-  "idle" | "queued" | "uploading" | "done" | "error" | "rejected";
-
-type PendingFile = {
-  id: string;
-  file: File;
-  status: UploadStatus;
-  progress: number;
-  loadedBytes: number;
-  error?: string;
-};
 
 // React key only. crypto.randomUUID is unavailable over plain HTTP on a LAN IP,
 // so a session counter is enough.
@@ -76,18 +77,21 @@ type UploadDialogProps = {
   onOpenChange: (open: boolean) => void;
   maxFileSizeBytes: number;
   uploadConcurrency: number;
-  initialFiles?: File[];
+  folderId: string | null;
+  folderName: string | null;
+  initialFiles?: UploadEntry[];
 };
 
-function toPendingFiles(
-  files: File[],
+function toUploadItems(
+  entries: UploadEntry[],
   maxFileSizeBytes: number,
-): PendingFile[] {
-  return files.map((file) =>
+): UploadItem[] {
+  return entries.map(({ file, directory }) =>
     file.size < 1
       ? {
           id: nextId(),
           file,
+          directory,
           status: "rejected" as const,
           progress: 0,
           loadedBytes: 0,
@@ -97,6 +101,7 @@ function toPendingFiles(
         ? {
             id: nextId(),
             file,
+            directory,
             status: "rejected" as const,
             progress: 0,
             loadedBytes: 0,
@@ -105,6 +110,7 @@ function toPendingFiles(
         : {
             id: nextId(),
             file,
+            directory,
             status: "idle" as const,
             progress: 0,
             loadedBytes: 0,
@@ -112,23 +118,9 @@ function toPendingFiles(
   );
 }
 
-// Bytes go straight to storage with the presigned POST; the app server only
-// signs the URLs and records metadata afterwards.
-type AcceptedUpload = {
-  target: PendingFile;
-  id: string;
-  name: string;
-  url: string;
-  fields: Record<string, string>;
-};
-
 const UPLOAD_TOAST_ID = "upload-dialog";
 
-function isUploadable(item: PendingFile) {
-  return item.status === "idle" || item.status === "error";
-}
-
-function EmptySelection() {
+function EmptySelection({ folderName }: { folderName: string | null }) {
   return (
     <Empty className="border py-8">
       <EmptyHeader>
@@ -137,32 +129,33 @@ function EmptySelection() {
         </EmptyMedia>
         <EmptyTitle>No files selected</EmptyTitle>
         <EmptyDescription>
-          Drag files here or add them from your device to upload them to My
-          drive.
+          Drag files or folders here or add them from your device to upload them
+          to {folderName ? `“${folderName}”` : "My drive"}.
         </EmptyDescription>
       </EmptyHeader>
     </Empty>
   );
 }
 
-type PendingFileRowProps = {
-  item: PendingFile;
+type UploadItemRowProps = {
+  item: UploadItem;
   isUploading: boolean;
   onRemove: (id: string) => void;
   onRetry: (id: string) => void;
 };
 
-function PendingFileRow({
+function UploadItemRow({
   item,
   isUploading,
   onRemove,
   onRetry,
-}: PendingFileRowProps) {
+}: UploadItemRowProps) {
   const isActive = item.status === "uploading";
   const isComplete = isActive && item.progress >= 100;
   const isDone = item.status === "done";
   const isFailed = item.status === "error" || item.status === "rejected";
   const showCheck = isDone || isComplete;
+  const label = uploadItemLabel(item);
 
   return (
     <Attachment
@@ -188,7 +181,7 @@ function PendingFileRow({
         )}
       </AttachmentMedia>
       <AttachmentContent>
-        <AttachmentTitle>{item.file.name}</AttachmentTitle>
+        <AttachmentTitle title={label}>{label}</AttachmentTitle>
         <AttachmentDescription>
           {isFailed
             ? item.error
@@ -204,7 +197,7 @@ function PendingFileRow({
       <AttachmentActions>
         {item.status === "error" ? (
           <AttachmentAction
-            aria-label={`Retry ${item.file.name}`}
+            aria-label={`Retry ${label}`}
             disabled={isUploading}
             onClick={() => onRetry(item.id)}
           >
@@ -212,7 +205,7 @@ function PendingFileRow({
           </AttachmentAction>
         ) : null}
         <AttachmentAction
-          aria-label={`Remove ${item.file.name}`}
+          aria-label={`Remove ${label}`}
           disabled={isActive || item.status === "queued"}
           onClick={() => onRemove(item.id)}
         >
@@ -223,27 +216,29 @@ function PendingFileRow({
   );
 }
 
-type PendingFileListProps = {
-  pending: PendingFile[];
+type UploadItemListProps = {
+  pending: UploadItem[];
   isUploading: boolean;
+  folderName: string | null;
   onRemove: (id: string) => void;
   onRetry: (id: string) => void;
 };
 
-function PendingFileList({
+function UploadItemList({
   pending,
   isUploading,
+  folderName,
   onRemove,
   onRetry,
-}: PendingFileListProps) {
+}: UploadItemListProps) {
   if (pending.length === 0) {
-    return <EmptySelection />;
+    return <EmptySelection folderName={folderName} />;
   }
 
   return (
     <AttachmentGroup className="max-h-64 flex-wrap overflow-x-hidden overflow-y-auto">
       {pending.map((item) => (
-        <PendingFileRow
+        <UploadItemRow
           key={item.id}
           item={item}
           isUploading={isUploading}
@@ -294,11 +289,14 @@ export function UploadDialog({
   onOpenChange,
   maxFileSizeBytes,
   uploadConcurrency,
+  folderId,
+  folderName,
   initialFiles,
 }: UploadDialogProps) {
-  const [pending, setPending] = useState<PendingFile[]>([]);
+  const [pending, setPending] = useState<UploadItem[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
-  const seededRef = useRef<File[] | null>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const seededRef = useRef<UploadEntry[] | null>(null);
 
   const isUploading = pending.some(
     (item) => item.status === "uploading" || item.status === "queued",
@@ -308,11 +306,11 @@ export function UploadDialog({
 
   // The zone stays active while uploading so a dropped file cannot navigate the
   // browser away mid-upload; the drop is then ignored and the overlay hidden.
-  const drop = useFileDrop((files) => {
+  const drop = useFileDrop((entries) => {
     if (isUploading) return;
     setPending((current) => [
       ...current,
-      ...toPendingFiles(files, maxFileSizeBytes),
+      ...toUploadItems(entries, maxFileSizeBytes),
     ]);
   });
 
@@ -324,7 +322,7 @@ export function UploadDialog({
     seededRef.current = initialFiles;
     setPending((current) => [
       ...current,
-      ...toPendingFiles(initialFiles, maxFileSizeBytes),
+      ...toUploadItems(initialFiles, maxFileSizeBytes),
     ]);
   }, [open, initialFiles, maxFileSizeBytes]);
 
@@ -334,13 +332,19 @@ export function UploadDialog({
     onOpenChange(next);
   }
 
-  function addFiles(list: FileList | null) {
-    if (!list?.length) return;
+  function addEntries(entries: UploadEntry[]) {
+    if (!entries.length) return;
 
     setPending((current) => [
       ...current,
-      ...toPendingFiles(Array.from(list), maxFileSizeBytes),
+      ...toUploadItems(entries, maxFileSizeBytes),
     ]);
+  }
+
+  function addFiles(list: FileList | null) {
+    if (!list?.length) return;
+
+    addEntries(Array.from(list).map(uploadEntryFromFile));
   }
 
   function removeFile(id: string) {
@@ -358,178 +362,20 @@ export function UploadDialog({
       (entry) => !targetIds.has(entry.id) && isUploadable(entry),
     );
 
-    setPending((current) =>
-      current.map((entry) =>
-        targetIds.has(entry.id)
-          ? {
-              ...entry,
-              status: "queued",
-              progress: 0,
-              loadedBytes: 0,
-              error: undefined,
-            }
-          : entry,
-      ),
-    );
+    setPending((current) => queueUploadItems(current, targetIds));
 
-    function updateEntry(
-      id: string,
-      patch: Partial<
-        Pick<PendingFile, "status" | "progress" | "loadedBytes" | "error">
-      >,
-    ) {
-      setPending((current) =>
-        current.map((entry) =>
-          entry.id === id ? { ...entry, ...patch } : entry,
-        ),
-      );
-    }
-
-    let uploaded = 0;
-    let created: Awaited<ReturnType<typeof createUploads>>;
-
-    try {
-      created = await createUploads(
-        targets.map((target) => ({
-          name: target.file.name,
-          size: target.file.size,
-        })),
-      );
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Could not start upload.";
-
-      for (const target of targets) {
-        updateEntry(target.id, {
-          status: "error",
-          progress: 0,
-          loadedBytes: 0,
-          error: `${target.file.name}: ${message}`,
-        });
-      }
-
-      notifyError("No files were uploaded.", UPLOAD_TOAST_ID);
-      return;
-    }
-
-    const accepted: AcceptedUpload[] = [];
-
-    targets.forEach((target, index) => {
-      const result = created.results?.[index];
-
-      if (
-        !result ||
-        result.error ||
-        !result.id ||
-        !result.url ||
-        !result.fields
-      ) {
-        updateEntry(target.id, {
-          status: "error",
-          progress: 0,
-          loadedBytes: 0,
-          error: `${target.file.name}: ${
-            result?.error ?? created.error ?? "Could not start upload."
-          }`,
-        });
-        return;
-      }
-
-      accepted.push({
-        target,
-        id: result.id,
-        name: result.name ?? target.file.name,
-        url: result.url,
-        fields: result.fields,
-      });
+    const { uploaded } = await runUploadSession({
+      targets,
+      folderId,
+      uploadConcurrency,
+      onUpdate: (id, patch) =>
+        setPending((current) => updateUploadItem(current, id, patch)),
+      ensureUploadFolders,
+      createUploads,
+      completeUploads,
+      cancelUploads,
+      postToStorage,
     });
-
-    const posted = await pMap(
-      accepted,
-      async (item) => {
-        updateEntry(item.target.id, {
-          status: "uploading",
-          progress: 0,
-          loadedBytes: 0,
-        });
-
-        const postError = await postToStorage(
-          item.url,
-          item.fields,
-          item.target.file,
-          (progress, loadedBytes) =>
-            updateEntry(item.target.id, { progress, loadedBytes }),
-        ).catch(() => `Could not upload ${item.target.file.name}.`);
-
-        return { item, postError };
-      },
-      { concurrency: uploadConcurrency },
-    );
-
-    const failedPostIds: string[] = [];
-    const toComplete: AcceptedUpload[] = [];
-
-    for (const entry of posted) {
-      if (entry.postError) {
-        failedPostIds.push(entry.item.id);
-        updateEntry(entry.item.target.id, {
-          status: "error",
-          progress: 0,
-          loadedBytes: 0,
-          error: entry.postError,
-        });
-      } else {
-        toComplete.push(entry.item);
-      }
-    }
-
-    if (failedPostIds.length) {
-      await cancelUploads(failedPostIds).catch(() => {});
-    }
-
-    if (toComplete.length) {
-      try {
-        const completed = await completeUploads(
-          toComplete.map((item) => ({ id: item.id, name: item.name })),
-        );
-
-        toComplete.forEach((item, index) => {
-          const result = completed.results?.[index];
-
-          if (!result || result.error) {
-            updateEntry(item.target.id, {
-              status: "error",
-              progress: 0,
-              loadedBytes: 0,
-              error: `${item.target.file.name}: ${
-                result?.error ?? "Could not save upload."
-              }`,
-            });
-            return;
-          }
-
-          uploaded += 1;
-          updateEntry(item.target.id, {
-            status: "done",
-            progress: 100,
-            loadedBytes: item.target.file.size,
-            error: undefined,
-          });
-        });
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : "Could not save upload.";
-
-        for (const item of toComplete) {
-          updateEntry(item.target.id, {
-            status: "error",
-            progress: 0,
-            loadedBytes: 0,
-            error: `${item.target.file.name}: ${message}`,
-          });
-        }
-      }
-    }
 
     if (uploaded > 0) {
       void mutate("admin/storage", undefined, { revalidate: true });
@@ -573,7 +419,9 @@ export function UploadDialog({
         <DialogHeader>
           <DialogTitle>Upload files</DialogTitle>
           <DialogDescription>
-            Drag files here or add them from your device, then start the upload.
+            Drag files or folders here or add them from your device, then start
+            the upload
+            {folderName ? ` to “${folderName}”` : ""}.
           </DialogDescription>
         </DialogHeader>
 
@@ -587,23 +435,46 @@ export function UploadDialog({
             event.target.value = "";
           }}
         />
+        <Input
+          ref={folderInputRef}
+          type="file"
+          multiple
+          webkitdirectory=""
+          hidden
+          onChange={(event) => {
+            addFiles(event.target.files);
+            event.target.value = "";
+          }}
+        />
 
-        <PendingFileList
+        <UploadItemList
           pending={pending}
           isUploading={isUploading}
+          folderName={folderName}
           onRemove={removeFile}
           onRetry={retryFile}
         />
 
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={isUploading}
-          onClick={() => inputRef.current?.click()}
-        >
-          <PlusIcon data-icon="inline-start" />
-          Add files
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={isUploading}
+            onClick={() => inputRef.current?.click()}
+          >
+            <PlusIcon data-icon="inline-start" />
+            Add files
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={isUploading}
+            onClick={() => folderInputRef.current?.click()}
+          >
+            <FolderPlusIcon data-icon="inline-start" />
+            Add folder
+          </Button>
+        </div>
 
         <UploadActions
           isUploading={isUploading}
@@ -615,7 +486,7 @@ export function UploadDialog({
         {drop.isDragging && !isUploading ? (
           <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-primary bg-popover/95 text-sm font-medium">
             <UploadIcon className="size-5 text-muted-foreground" />
-            Drop files here
+            Drop files or folders here
           </div>
         ) : null}
       </DialogContent>

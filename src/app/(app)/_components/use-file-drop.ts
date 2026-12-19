@@ -1,41 +1,70 @@
 "use client";
 
-import { useDropzone } from "react-dropzone";
+import { useEffect, useRef, useState, type DragEvent } from "react";
+
+import {
+  readUploadEntriesFromDataTransfer,
+  type UploadEntry,
+} from "@/lib/files/upload-entries";
 
 type UseFileDropOptions = { enabled?: boolean };
 
+function hasFiles(event: DragEvent<HTMLElement>) {
+  return Array.from(event.dataTransfer.types).includes("Files");
+}
+
 export function useFileDrop(
-  onDrop: (files: File[]) => void,
+  onDrop: (entries: UploadEntry[]) => void,
   { enabled = true }: UseFileDropOptions = {},
 ) {
-  const { getRootProps, isDragActive } = useDropzone({
-    onDrop: (acceptedFiles) => {
-      if (acceptedFiles.length > 0) {
-        onDrop(acceptedFiles);
-      }
-    },
-    disabled: !enabled,
-    multiple: true,
-    noClick: true,
-    noKeyboard: true,
-    noPaste: true,
-  });
-  const {
-    ref,
-    onDragEnter,
-    onDragOver,
-    onDragLeave,
-    onDrop: handleDrop,
-  } = getRootProps();
+  const [isDragging, setIsDragging] = useState(false);
+  const depthRef = useRef(0);
+  const onDropRef = useRef(onDrop);
+
+  useEffect(() => {
+    onDropRef.current = onDrop;
+  }, [onDrop]);
+
+  function reset() {
+    depthRef.current = 0;
+    setIsDragging(false);
+  }
 
   return {
-    isDragging: isDragActive,
+    isDragging: enabled && isDragging,
+    reset,
     handlers: {
-      ref,
-      onDragEnter,
-      onDragOver,
-      onDragLeave,
-      onDrop: handleDrop,
+      onDragEnter: (event: DragEvent<HTMLElement>) => {
+        if (!enabled || !hasFiles(event)) return;
+
+        event.preventDefault();
+        depthRef.current += 1;
+        setIsDragging(true);
+      },
+      onDragOver: (event: DragEvent<HTMLElement>) => {
+        if (!enabled || !hasFiles(event)) return;
+
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+      },
+      onDragLeave: (event: DragEvent<HTMLElement>) => {
+        if (!enabled || !hasFiles(event)) return;
+
+        depthRef.current = Math.max(0, depthRef.current - 1);
+
+        if (depthRef.current === 0) setIsDragging(false);
+      },
+      onDrop: (event: DragEvent<HTMLElement>) => {
+        if (!enabled || !hasFiles(event)) return;
+
+        event.preventDefault();
+        reset();
+        void readUploadEntriesFromDataTransfer(event.dataTransfer).then(
+          (entries) => {
+            if (entries.length > 0) onDropRef.current(entries);
+          },
+        );
+      },
     },
   };
 }

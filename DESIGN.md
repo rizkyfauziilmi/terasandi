@@ -14,16 +14,17 @@ Tagline: **Your files. Your control.** Use it on brand surfaces only: the sideba
 
 ## Product surfaces
 
-| Surface       | Primary need                                                     | Components                                                       |
-| ------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Drive browser | Find a file fast; switch list/grid; multi-select; drag to upload | Table/list, breadcrumb, toolbar, checkbox, dropdown, empty state |
-| Upload        | See progress, retry a failure, know what happens on conflict     | Progress, toast, dialog, alert                                   |
-| File preview  | Open without losing place; download and share from here          | Dialog/sheet, button group, dropdown menu                        |
-| Sharing       | Create a link, set expiry and permission, copy it                | Dialog, select, switch, input group, toast                       |
-| Recent        | Reopen a file opened or uploaded last                            | Table, empty state                                               |
-| Trash         | Restore a mis-deleted file or erase it for good                  | Table, dropdown, alert dialog, empty state                       |
-| Storage quota | Know how full the drive is before uploading                      | Progress, card, alert                                            |
-| Account       | Sign in, onboarding, sessions, delete account                    | Field, input group, card, alert dialog                           |
+| Surface       | Primary need                                                                  | Components                                                       |
+| ------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Drive browser | Find a file fast; browse nested folders; multi-select; drag to move or upload | Table/list, breadcrumb, toolbar, checkbox, dropdown, empty state |
+| Search        | Find folders and files across every active folder                             | Input group, table, breadcrumb path, empty state                 |
+| Upload        | See progress, retry a failure, know what happens on conflict                  | Progress, toast, dialog, alert                                   |
+| File preview  | Open without losing place; download and share from here                       | Dialog/sheet, button group, dropdown menu                        |
+| Sharing       | Create a link, set expiry and permission, copy it                             | Dialog, select, switch, input group, toast                       |
+| Recent        | Reopen a file opened or uploaded last                                         | Table, empty state                                               |
+| Trash         | Restore a mis-deleted file or folder or erase it for good                     | Table, dropdown, alert dialog, empty state                       |
+| Storage quota | Know how full the drive is before uploading                                   | Progress, card, alert                                            |
+| Account       | Sign in, onboarding, sessions, delete account                                 | Field, input group, card, alert dialog                           |
 
 Two densities coexist: compact rows for the file list (32px row height) and comfortable cards for sharing and settings (16px padding).
 

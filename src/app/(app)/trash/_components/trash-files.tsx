@@ -7,8 +7,10 @@ import type { RowSelectionState, SortingState } from "@tanstack/react-table";
 
 import {
   deleteFilesForever,
+  deleteFoldersForever,
   emptyTrash,
   restoreFiles,
+  restoreFolders,
 } from "@/app/(app)/actions";
 import {
   DataTable,
@@ -38,18 +40,39 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import type { FolderRecord } from "@/lib/files/folder";
 import { FILE_TOAST_ID, type FileRecord } from "@/lib/files/record";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
 import { createTrashFileColumns } from "./trash-columns";
+import {
+  reconcileTrashItems,
+  splitTrashItems,
+  trashRowId,
+  type TrashItem,
+} from "./trash-item";
 
-export function TrashFiles({ files }: { files: FileRecord[] }) {
+export function TrashFiles({
+  folders,
+  files,
+}: {
+  folders: FolderRecord[];
+  files: FileRecord[];
+}) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [isBulkRestoring, setIsBulkRestoring] = useState(false);
-  const [deleteTargets, setDeleteTargets] = useState<FileRecord[] | null>(null);
+  const [deleteTargets, setDeleteTargets] = useState<TrashItem[] | null>(null);
   const [emptyOpen, setEmptyOpen] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [sorting, setSorting] = useState<SortingState>([]);
+
+  const items = useMemo<TrashItem[]>(
+    () => [
+      ...folders.map((record) => ({ kind: "folder" as const, record })),
+      ...files.map((record) => ({ kind: "file" as const, record })),
+    ],
+    [folders, files],
+  );
 
   const removeFromSelection = useCallback((ids: string[]) => {
     setRowSelection((current) => {
@@ -64,23 +87,34 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
   }, []);
 
   const handleRestore = useCallback(
-    async (file: FileRecord) => {
+    async (item: TrashItem) => {
       if (busyId) return;
 
-      setBusyId(file.id);
+      const id = item.record.id;
+      const label = item.kind === "folder" ? "folder" : "file";
+
+      setBusyId(id);
 
       try {
-        const result = await restoreFiles([file.id]);
+        const result =
+          item.kind === "folder"
+            ? await restoreFolders([id])
+            : await restoreFiles([id]);
 
-        if (result.error || !result.ids?.includes(file.id)) {
-          throw new Error(result.error ?? "Could not restore file.");
+        if (result.error || !result.ids?.includes(id)) {
+          throw new Error(result.error ?? `Could not restore ${label}.`);
         }
 
-        removeFromSelection([file.id]);
-        notifySuccess("File restored.", FILE_TOAST_ID);
+        removeFromSelection([trashRowId(item)]);
+        notifySuccess(
+          item.kind === "folder" ? "Folder restored." : "File restored.",
+          FILE_TOAST_ID,
+        );
       } catch (error) {
         notifyError(
-          error instanceof Error ? error.message : "Could not restore file.",
+          error instanceof Error
+            ? error.message
+            : `Could not restore ${label}.`,
           FILE_TOAST_ID,
         );
       } finally {
@@ -90,8 +124,8 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
     [busyId, removeFromSelection],
   );
 
-  const handleDeleteForever = useCallback((file: FileRecord) => {
-    setDeleteTargets([file]);
+  const handleDeleteForever = useCallback((item: TrashItem) => {
+    setDeleteTargets([item]);
   }, []);
 
   const columns = useMemo(
@@ -105,15 +139,15 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
   );
 
   const table = useDataTable({
-    data: files,
+    data: items,
     columns,
-    getRowId: (file) => file.id,
+    getRowId: trashRowId,
     state: { rowSelection, sorting },
     onRowSelectionChange: setRowSelection,
     onSortingChange: setSorting,
   });
 
-  const selectedFiles = table
+  const selectedItems = table
     .getFilteredSelectedRowModel()
     .rows.map((row) => row.original);
   const searchQuery =
@@ -122,27 +156,41 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
   const isBusy = isWorking || isBulkRestoring || busyId !== null;
 
   async function handleRestoreSelected() {
-    const targets = selectedFiles;
+    const targets = selectedItems;
 
     if (!targets.length || isBusy) return;
 
     setIsBulkRestoring(true);
 
-    const result = await restoreFiles(targets.map((target) => target.id)).catch(
-      () => ({ error: "Could not restore file.", ids: [] }),
-    );
-    const restoredIds = new Set(result.ids ?? []);
-    const restored = targets.filter((target) => restoredIds.has(target.id));
+    const { fileIds, folderIds } = splitTrashItems(targets);
+    const [fileResult, folderResult] = await Promise.all([
+      fileIds.length
+        ? restoreFiles(fileIds).catch(() => ({
+            error: "Could not restore file.",
+            ids: [],
+          }))
+        : Promise.resolve({ ids: [] }),
+      folderIds.length
+        ? restoreFolders(folderIds).catch(() => ({
+            error: "Could not restore folder.",
+            ids: [],
+          }))
+        : Promise.resolve({ ids: [] }),
+    ]);
+    const restored = reconcileTrashItems(targets, [
+      ...(fileResult.ids ?? []),
+      ...(folderResult.ids ?? []),
+    ]);
     const failed = targets.length - restored.length;
 
     setIsBulkRestoring(false);
-    removeFromSelection(restored.map((file) => file.id));
+    removeFromSelection(restored.map(trashRowId));
 
     if (failed > 0) {
       notifyError(
         restored.length === 0
-          ? "No files were restored."
-          : `${restored.length} of ${targets.length} files restored.`,
+          ? "No items were restored."
+          : `${restored.length} of ${targets.length} items restored.`,
         FILE_TOAST_ID,
       );
       return;
@@ -150,8 +198,10 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
 
     notifySuccess(
       restored.length === 1
-        ? "File restored."
-        : `${restored.length} files restored.`,
+        ? restored[0].kind === "folder"
+          ? "Folder restored."
+          : "File restored."
+        : `${restored.length} items restored.`,
       FILE_TOAST_ID,
     );
   }
@@ -160,21 +210,35 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
     if (!deleteTargets || isWorking) return;
 
     const targets = deleteTargets;
+    const { fileIds, folderIds } = splitTrashItems(targets);
 
     setIsWorking(true);
 
-    const result = await deleteFilesForever(
-      targets.map((target) => target.id),
-    ).catch(() => ({ error: "Could not delete file forever.", ids: [] }));
-    const deletedIds = new Set(result.ids ?? []);
-    const deleted = targets.filter((target) => deletedIds.has(target.id));
+    const [fileResult, folderResult] = await Promise.all([
+      fileIds.length
+        ? deleteFilesForever(fileIds).catch(() => ({
+            error: "Could not delete file forever.",
+            ids: [],
+          }))
+        : Promise.resolve({ ids: [] }),
+      folderIds.length
+        ? deleteFoldersForever(folderIds).catch(() => ({
+            error: "Could not delete folder forever.",
+            ids: [],
+          }))
+        : Promise.resolve({ ids: [] }),
+    ]);
+    const deleted = reconcileTrashItems(targets, [
+      ...(fileResult.ids ?? []),
+      ...(folderResult.ids ?? []),
+    ]);
     const failed = targets.length - deleted.length;
 
     setIsWorking(false);
 
     if (deleted.length > 0) {
       void mutate("admin/storage", undefined, { revalidate: true });
-      removeFromSelection(deleted.map((file) => file.id));
+      removeFromSelection(deleted.map(trashRowId));
     }
 
     setDeleteTargets(null);
@@ -182,8 +246,8 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
     if (failed > 0) {
       notifyError(
         deleted.length === 0
-          ? "No files were deleted."
-          : `${deleted.length} of ${targets.length} files deleted forever.`,
+          ? "No items were deleted."
+          : `${deleted.length} of ${targets.length} items deleted forever.`,
         FILE_TOAST_ID,
       );
       return;
@@ -191,8 +255,10 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
 
     notifySuccess(
       deleted.length === 1
-        ? "File deleted forever."
-        : `${deleted.length} files deleted forever.`,
+        ? deleted[0].kind === "folder"
+          ? "Folder deleted forever."
+          : "File deleted forever."
+        : `${deleted.length} items deleted forever.`,
       FILE_TOAST_ID,
     );
   }
@@ -224,26 +290,27 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
   }
 
   const deleteCount = deleteTargets?.length ?? 0;
+  const deleteSingle = deleteCount === 1 ? deleteTargets?.[0] : null;
 
   return (
     <>
       <PageHeader
         icon={Trash2Icon}
         title="Trash"
-        description="Files you removed from My drive. Restore one to put it back, or delete it forever."
+        description="Files and folders you removed from My drive. Restore one to put it back, or delete it forever."
       />
 
       <Card>
         <CardHeader className="border-b [.border-b]:pb-4">
-          <CardTitle>Trashed files</CardTitle>
+          <CardTitle>Trashed items</CardTitle>
           <CardDescription>
-            {files.length} {files.length === 1 ? "item" : "items"} in the trash
+            {items.length} {items.length === 1 ? "item" : "items"} in the trash
           </CardDescription>
           <CardAction>
             <Button
               variant="destructive"
               size="sm"
-              disabled={files.length === 0}
+              disabled={items.length === 0}
               onClick={() => setEmptyOpen(true)}
             >
               <Trash2Icon />
@@ -253,11 +320,11 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
         </CardHeader>
 
         <CardContent className="flex flex-col gap-3 px-2">
-          {files.length === 0 ? (
+          {items.length === 0 ? (
             <DataTableEmptyState
               icon={<Trash2Icon />}
               title="Trash is empty"
-              description="Files you remove from My drive show up here."
+              description="Files and folders you remove from My drive show up here."
             />
           ) : (
             <>
@@ -266,7 +333,7 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
                 searchColumn="name"
                 searchPlaceholder="Search trash"
                 toolbarEnd={
-                  selectedFiles.length > 0 ? (
+                  selectedItems.length > 0 ? (
                     <>
                       <Button
                         variant="outline"
@@ -281,7 +348,7 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
                         variant="destructive"
                         size="sm"
                         disabled={isBusy}
-                        onClick={() => setDeleteTargets(selectedFiles)}
+                        onClick={() => setDeleteTargets(selectedItems)}
                       >
                         <Trash2Icon />
                         Delete forever
@@ -293,13 +360,13 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
               {filteredCount > 0 ? (
                 <>
                   <DataTable table={table} rowClassName="h-9" />
-                  <DataTablePagination table={table} itemLabel="file" />
+                  <DataTablePagination table={table} itemLabel="item" />
                 </>
               ) : (
                 <DataTableNoResults
                   query={searchQuery}
                   onClear={() => table.getColumn("name")?.setFilterValue("")}
-                  itemLabel="files"
+                  itemLabel="items"
                 />
               )}
             </>
@@ -317,13 +384,17 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
           <AlertDialogHeader>
             <AlertDialogTitle>
               {deleteCount === 1
-                ? "Delete forever?"
-                : `Delete ${deleteCount} files forever?`}
+                ? deleteSingle?.kind === "folder"
+                  ? "Delete folder forever?"
+                  : "Delete file forever?"
+                : `Delete ${deleteCount} items forever?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {deleteCount === 1
-                ? `“${deleteTargets?.[0].name}” will be permanently deleted. This cannot be undone.`
-                : `The ${deleteCount} selected files will be permanently deleted. This cannot be undone.`}
+                ? deleteSingle?.kind === "folder"
+                  ? `“${deleteSingle.record.name}” and everything inside it will be permanently deleted. This cannot be undone.`
+                  : `“${deleteSingle?.record.name}” will be permanently deleted. This cannot be undone.`
+                : `The ${deleteCount} selected items will be permanently deleted. This cannot be undone.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -337,7 +408,7 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
                 ? "Deleting…"
                 : deleteCount === 1
                   ? "Delete forever"
-                  : `Delete ${deleteCount} files forever`}
+                  : `Delete ${deleteCount} items forever`}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -348,7 +419,7 @@ export function TrashFiles({ files }: { files: FileRecord[] }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Empty the trash?</AlertDialogTitle>
             <AlertDialogDescription>
-              All {files.length} {files.length === 1 ? "item" : "items"} in the
+              All {items.length} {items.length === 1 ? "item" : "items"} in the
               trash will be permanently deleted. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>

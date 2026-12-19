@@ -3,10 +3,12 @@ import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { file } from "@/db/schema";
 import { serializeFile, type FileRecord } from "@/lib/files/record";
+import { trashedFileRootFilter } from "@/lib/files/trash-unit";
 
 // One projection, so every list row carries what FileRecord needs.
 export const fileRecordColumns = {
   id: file.id,
+  folderId: file.folderId,
   name: file.name,
   mimeType: file.mimeType,
   size: file.size,
@@ -37,11 +39,20 @@ function serializeWithStorage(
   return { ...serializeFile(row), storageKey: row.storageKey };
 }
 
-export async function listFiles(userId: string): Promise<FileRecord[]> {
+export async function listFiles(
+  userId: string,
+  folderId: string | null = null,
+): Promise<FileRecord[]> {
   const rows = await db
     .select(fileRecordColumns)
     .from(file)
-    .where(and(eq(file.userId, userId), isNull(file.deletedAt)))
+    .where(
+      and(
+        eq(file.userId, userId),
+        folderId ? eq(file.folderId, folderId) : isNull(file.folderId),
+        isNull(file.deletedAt),
+      ),
+    )
     .orderBy(desc(file.createdAt));
 
   return rows.map(serializeFile);
@@ -51,7 +62,8 @@ export async function listTrashedFiles(userId: string): Promise<FileRecord[]> {
   const rows = await db
     .select(fileRecordColumns)
     .from(file)
-    .where(and(eq(file.userId, userId), isNotNull(file.deletedAt)))
+    // Files inside a trashed folder travel with the folder entry.
+    .where(trashedFileRootFilter(userId))
     .orderBy(desc(file.deletedAt));
 
   return rows.map(serializeFile);

@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
-import { RateLimiterRedis } from "rate-limiter-flexible";
+import { RateLimiterRedis, RateLimiterRes } from "rate-limiter-flexible";
 
 import { getRedis } from "@/lib/redis";
 
@@ -10,6 +10,9 @@ const GRANT_TTL_SECONDS = 12 * 60 * 60;
 const MAX_FAILURES = 5;
 const FAILURE_WINDOW_SECONDS = 15 * 60;
 const FAILURE_KEY_PREFIX = "share:fail:";
+const MAX_VIEWS = 60;
+const VIEW_WINDOW_SECONDS = 60;
+const VIEW_KEY_PREFIX = "share:view:";
 
 export function hashSharePassword(password: string) {
   return hashPassword(password);
@@ -68,16 +71,29 @@ export async function grantShareAccess(token: string, hash: string) {
   });
 }
 
-async function shareFailureLimiter() {
+export function shareClientIp(requestHeaders: Headers) {
+  const forwarded = requestHeaders.get("x-forwarded-for");
+  return forwarded?.split(",")[0]?.trim() || "unknown";
+}
+
+async function shareLimiter(
+  keyPrefix: string,
+  points: number,
+  duration: number,
+) {
   return new RateLimiterRedis({
     storeClient: await getRedis(),
-    keyPrefix: FAILURE_KEY_PREFIX,
-    points: MAX_FAILURES,
-    duration: FAILURE_WINDOW_SECONDS,
+    keyPrefix,
+    points,
+    duration,
     // node-redis v4+ uses the newer API; without this the library calls the
     // ioredis-style command helper that node-redis does not define.
     useRedisPackage: true,
   });
+}
+
+function shareFailureLimiter() {
+  return shareLimiter(FAILURE_KEY_PREFIX, MAX_FAILURES, FAILURE_WINDOW_SECONDS);
 }
 
 // Redis failing open keeps the link usable during an outage: the password hash
@@ -109,5 +125,23 @@ export async function clearShareFailures(key: string) {
     await (await shareFailureLimiter()).delete(key);
   } catch (error) {
     console.error("Could not clear the share password limit", error);
+  }
+}
+
+// Same fail-open rule as the password limit: Redis only slows page scanning,
+// the token itself is still the gate.
+export async function isShareViewLimited(requestHeaders: Headers) {
+  try {
+    await (
+      await shareLimiter(VIEW_KEY_PREFIX, MAX_VIEWS, VIEW_WINDOW_SECONDS)
+    ).consume(shareClientIp(requestHeaders));
+    return false;
+  } catch (error) {
+    if (error instanceof RateLimiterRes) {
+      return true;
+    }
+
+    console.error("Could not record a share page view", error);
+    return false;
   }
 }

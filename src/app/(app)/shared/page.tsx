@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { requireUser } from "@/lib/auth/session";
 import { listSharedFiles } from "@/lib/queries/file";
+import { listFolderTree } from "@/lib/queries/folder";
 
 import { DriveBrowserSkeleton } from "../_components/drive-browser";
 import { SharedLinks } from "./_components/shared-links";
@@ -19,9 +20,12 @@ async function SharedFiles() {
     redirect("/login");
   }
 
-  const files = await listSharedFiles(user.id);
+  const [files, folders] = await Promise.all([
+    listSharedFiles(user.id),
+    listFolderTree(user.id),
+  ]);
 
-  return <SharedLinks files={files} />;
+  return <SharedLinks files={files} folders={folders} />;
 }
 
 export default function SharedPage() {

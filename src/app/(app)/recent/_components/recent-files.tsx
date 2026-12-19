@@ -1,7 +1,7 @@
 "use client";
 
 import { ClockIcon, Trash2Icon } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { RowSelectionState, SortingState } from "@tanstack/react-table";
 
 import { trashFiles } from "@/app/(app)/actions";
@@ -23,18 +23,26 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import type { FolderRecord } from "@/lib/files/folder";
 import { FILE_TOAST_ID, type FileRecord } from "@/lib/files/record";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
-import { recentFileColumns } from "./recent-columns";
+import { createRecentFileColumns } from "./recent-columns";
 
-export function RecentFiles({ files }: { files: FileRecord[] }) {
+export function RecentFiles({
+  files,
+  folders,
+}: {
+  files: FileRecord[];
+  folders: FolderRecord[];
+}) {
   const [deleteTargets, setDeleteTargets] = useState<FileRecord[] | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [sorting, setSorting] = useState<SortingState>([]);
+  const columns = useMemo(() => createRecentFileColumns(folders), [folders]);
   const table = useDataTable({
     data: files,
-    columns: recentFileColumns,
+    columns,
     getRowId: (file) => file.id,
     state: { rowSelection, sorting },
     onRowSelectionChange: setRowSelection,
@@ -153,7 +161,13 @@ export function RecentFiles({ files }: { files: FileRecord[] }) {
       </Card>
 
       <MoveToTrashDialog
-        targets={deleteTargets}
+        targets={
+          deleteTargets?.map((file) => ({
+            id: file.id,
+            name: file.name,
+            kind: "file" as const,
+          })) ?? null
+        }
         pending={isDeleting}
         onOpenChange={(open) => {
           if (!open && !isDeleting) setDeleteTargets(null);

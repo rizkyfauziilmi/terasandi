@@ -7,6 +7,7 @@ import {
   index,
   bigint,
   integer,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
@@ -92,6 +93,33 @@ export const verification = pgTable(
   (table) => [index("verification_identifier_idx").on(table.identifier)],
 );
 
+export const folder = pgTable(
+  "folder",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    parentId: text("parent_id").references((): AnyPgColumn => folder.id, {
+      onDelete: "cascade",
+    }),
+    name: text("name").notNull(),
+    deletedAt: timestamp("deleted_at"),
+    // Set on a folder and everything inside it when the root is trashed, so a
+    // restore can bring the whole subtree back without touching older trash.
+    trashRootId: text("trash_root_id"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => /* @__PURE__ */ new Date())
+      .notNull(),
+  },
+  (table) => [
+    index("folder_userId_parentId_idx").on(table.userId, table.parentId),
+    index("folder_userId_deletedAt_idx").on(table.userId, table.deletedAt),
+  ],
+);
+
 export const file = pgTable(
   "file",
   {
@@ -99,6 +127,9 @@ export const file = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    folderId: text("folder_id").references(() => folder.id, {
+      onDelete: "set null",
+    }),
     name: text("name").notNull(),
     mimeType: text("mime_type").notNull(),
     size: bigint("size", { mode: "number" }).notNull(),
@@ -109,6 +140,7 @@ export const file = pgTable(
     starredAt: timestamp("starred_at"),
     lastViewedAt: timestamp("last_viewed_at"),
     deletedAt: timestamp("deleted_at"),
+    trashRootId: text("trash_root_id"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at")
       .defaultNow()
@@ -119,6 +151,11 @@ export const file = pgTable(
     index("file_userId_createdAt_idx").on(table.userId, table.createdAt),
     index("file_userId_starredAt_idx").on(table.userId, table.starredAt),
     index("file_userId_deletedAt_idx").on(table.userId, table.deletedAt),
+    index("file_userId_folderId_deletedAt_idx").on(
+      table.userId,
+      table.folderId,
+      table.deletedAt,
+    ),
   ],
 );
 
@@ -158,12 +195,31 @@ export const fileRelations = relations(file, ({ one }) => ({
     fields: [file.userId],
     references: [user.id],
   }),
+  folder: one(folder, {
+    fields: [file.folderId],
+    references: [folder.id],
+  }),
+}));
+
+export const folderRelations = relations(folder, ({ one, many }) => ({
+  user: one(user, {
+    fields: [folder.userId],
+    references: [user.id],
+  }),
+  parent: one(folder, {
+    fields: [folder.parentId],
+    references: [folder.id],
+    relationName: "folderParent",
+  }),
+  children: many(folder, { relationName: "folderParent" }),
+  files: many(file),
 }));
 
 export const userRelations = relations(user, ({ many }) => ({
   sessions: many(session),
   accounts: many(account),
   files: many(file),
+  folders: many(folder),
   uploadReservations: many(uploadReservation),
 }));
 

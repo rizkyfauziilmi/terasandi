@@ -47,6 +47,7 @@ async function FilePreviewContent({
       file={record}
       contentUrl={contentUrl}
       shareAction={<ShareButton file={record} />}
+      backHref={record.folderId ? `/?folder=${record.folderId}` : "/"}
     />
   );
 }

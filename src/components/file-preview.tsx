@@ -1,12 +1,14 @@
 "use client";
 
 import {
+  ArrowLeftIcon,
   CheckIcon,
   CopyIcon,
   DownloadIcon,
   LoaderCircleIcon,
 } from "lucide-react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { CodeBlock } from "@/components/code-block";
@@ -235,11 +237,13 @@ export function FilePreview({
   contentUrl,
   downloadUrl,
   shareAction,
+  backHref,
 }: {
   file: FileRecord;
   contentUrl: string;
   downloadUrl?: string;
   shareAction?: ReactNode;
+  backHref?: string;
 }) {
   const kind = previewKindFromMime(file.mimeType);
   const url = contentUrl;
@@ -346,6 +350,16 @@ export function FilePreview({
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {backHref ? (
+            <Button
+              nativeButton={false}
+              variant="outline"
+              render={<Link href={backHref} />}
+            >
+              <ArrowLeftIcon data-icon="inline-start" />
+              {file.folderId ? "Back to folder" : "Back to My drive"}
+            </Button>
+          ) : null}
           {shareAction}
           <DownloadButton file={file} downloadUrl={downloadUrl} />
         </div>

@@ -1,16 +1,34 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { and, eq, gt, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { fileTypeFromBuffer } from "file-type";
 import { isBinaryFile } from "isbinaryfile";
 import { revalidatePath } from "next/cache";
 import pMap from "p-map";
 
 import { db } from "@/db";
-import { file, uploadReservation, user } from "@/db/schema";
+import { file, folder, uploadReservation, user } from "@/db/schema";
 import { requireUser } from "@/lib/auth/session";
+import {
+  serializeFolder,
+  UUID_PATTERN,
+  validateFolderName,
+  type FolderRecord,
+} from "@/lib/files/folder";
+import { validateMoveTarget } from "@/lib/files/move-destination";
+import * as trashUnit from "@/lib/files/trash-unit";
+import {
+  uploadFolderPathKey,
+  type UploadCompleteResult,
+  type UploadCreateResult,
+} from "@/lib/files/upload-session";
 import { fileRecordColumns, getFileById } from "@/lib/queries/file";
+import {
+  folderRecordColumns,
+  getActiveFolder,
+  loadFolderTree,
+} from "@/lib/queries/folder";
 import {
   extensionOf,
   formatBytes,
@@ -36,8 +54,7 @@ import {
   UPLOAD_URL_TTL_SECONDS,
 } from "@/lib/files/storage";
 
-const FILE_ID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const FILE_ID = UUID_PATTERN;
 const SNIFF_BYTES = 4100;
 const STORAGE_CAPACITY_LOCK_ID = 786274911;
 const UPLOAD_RESERVATION_TTL_MS = (UPLOAD_URL_TTL_SECONDS + 5 * 60) * 1000;
@@ -168,40 +185,60 @@ async function cleanupFailedUploads(
   );
 }
 
-type UploadCreateResult = {
-  error?: string;
-  id?: string;
-  name?: string;
-  url?: string;
-  fields?: Record<string, string>;
-};
+function uploadRequestKey(input: unknown, index: number) {
+  const key = (input as { requestKey?: unknown } | null)?.requestKey;
+
+  return typeof key === "string" && key ? key : `index:${index}`;
+}
 
 // Step 1 of uploads: lock the quota budget once, reserve all declared sizes
 // that fit, then hand the browser presigned POSTs whose policy cannot exceed
-// each size. Results follow the input order.
+// each size. Results are keyed by the caller's request key.
 export async function createUploads(
-  inputs: { name: string; size: number }[],
-): Promise<{ error?: string; results: UploadCreateResult[] }> {
+  inputs: { requestKey: string; name: string; size: number }[],
+  folderId: string | null = null,
+): Promise<{ error?: string; results: Record<string, UploadCreateResult> }> {
   const userId = await currentUserId();
   const list = Array.isArray(inputs) ? inputs : [];
+  const keyed = list.map((input, index) => ({
+    input,
+    key: uploadRequestKey(input, index),
+  }));
+  const failure = (message: string) => ({
+    error: message,
+    results: Object.fromEntries(
+      keyed.map(({ key }) => [key, { error: message }]),
+    ),
+  });
 
   if (!userId) {
-    return {
-      error: "Unauthorized",
-      results: list.map(() => ({ error: "Unauthorized" })),
-    };
+    return failure("Unauthorized");
   }
 
-  if (!list.length) {
-    return { results: [] };
+  if (!keyed.length) {
+    return { results: {} };
   }
 
-  const results: UploadCreateResult[] = list.map(() => ({}));
+  if (folderId !== null) {
+    if (typeof folderId !== "string" || !UUID_PATTERN.test(folderId)) {
+      return failure("Folder not found");
+    }
+
+    const targetFolder = await getActiveFolder(folderId, userId);
+
+    if (!targetFolder) {
+      return failure("Folder not found");
+    }
+  }
+
+  const results: Record<string, UploadCreateResult> = Object.fromEntries(
+    keyed.map(({ key }) => [key, {}]),
+  );
   const { maxUploadSizeBytes, storageCapacityBytes } =
     await getStoredAppSettings();
 
   type Candidate = {
-    index: number;
+    requestKey: string;
     id: string;
     name: string;
     storageKey: string;
@@ -209,35 +246,35 @@ export async function createUploads(
   };
   const candidates: Candidate[] = [];
 
-  list.forEach((input, index) => {
+  for (const { input, key } of keyed) {
     if (
       !input ||
       typeof input.name !== "string" ||
       !Number.isSafeInteger(input.size) ||
       input.size < 1
     ) {
-      results[index] = { error: "No file provided" };
-      return;
+      results[key] = { error: "No file provided" };
+      continue;
     }
 
     if (input.size > maxUploadSizeBytes) {
-      results[index] = {
+      results[key] = {
         error: `File is larger than ${formatBytes(maxUploadSizeBytes)}`,
       };
-      return;
+      continue;
     }
 
     const id = crypto.randomUUID();
     const name = sanitizeFileName(input.name);
 
     candidates.push({
-      index,
+      requestKey: key,
       id,
       name,
       storageKey: storageKeyFor(userId, id, name),
       size: input.size,
     });
-  });
+  }
 
   if (!candidates.length) {
     return { results };
@@ -314,14 +351,14 @@ export async function createUploads(
 
     for (const candidate of candidates) {
       if (candidate.size > availableUser) {
-        results[candidate.index] = {
+        results[candidate.requestKey] = {
           error: `Storage quota exceeded. ${formatBytes(availableUser)} available.`,
         };
         continue;
       }
 
       if (candidate.size > availableServer) {
-        results[candidate.index] = { error: "Server storage is full." };
+        results[candidate.requestKey] = { error: "Server storage is full." };
         continue;
       }
 
@@ -355,7 +392,7 @@ export async function createUploads(
 
   if (reserved.error) {
     for (const candidate of candidates) {
-      results[candidate.index] = { error: reserved.error };
+      results[candidate.requestKey] = { error: reserved.error };
     }
     return { results };
   }
@@ -377,7 +414,7 @@ export async function createUploads(
 
   for (const entry of signed) {
     if (entry.url && entry.fields) {
-      results[entry.candidate.index] = {
+      results[entry.candidate.requestKey] = {
         id: entry.candidate.id,
         name: entry.candidate.name,
         url: entry.url,
@@ -385,7 +422,9 @@ export async function createUploads(
       };
     } else {
       failedIds.push(entry.candidate.id);
-      results[entry.candidate.index] = { error: "Could not start upload." };
+      results[entry.candidate.requestKey] = {
+        error: "Could not start upload.",
+      };
     }
   }
 
@@ -417,56 +456,53 @@ export async function cancelUploads(
 // Step 2: the objects exist, so verify them and record metadata in one batch.
 // Types come from the bytes, never from the browser: known formats use
 // file-type, unknown ones fall back to text/plain or application/octet-stream.
-// Results follow the input order.
+// Results are keyed by upload id.
 export async function completeUploads(
   inputs: { id: string; name: string }[],
-): Promise<{ error?: string; results: { id: string; error?: string }[] }> {
+  folderId: string | null = null,
+): Promise<{
+  error?: string;
+  results: Record<string, UploadCompleteResult>;
+}> {
   const userId = await currentUserId();
   const list = Array.isArray(inputs) ? inputs : [];
-  const results: { id: string; error?: string }[] = list.map((input) => ({
-    id: input?.id ?? "",
+  const items = list.map((input) => ({
+    id: typeof input?.id === "string" ? input.id : "",
+    name: typeof input?.name === "string" ? input.name : "",
   }));
+  const results: Record<string, UploadCompleteResult> = {};
 
-  if (!userId) {
-    return {
-      error: "Unauthorized",
-      results: results.map((result) => ({
-        ...result,
-        error: "Unauthorized",
-      })),
-    };
+  for (const item of items) {
+    results[item.id] ??= { id: item.id };
   }
 
-  if (!list.length) {
+  if (!userId) {
+    for (const item of items) {
+      results[item.id].error = "Unauthorized";
+    }
+    return { error: "Unauthorized", results };
+  }
+
+  if (!items.length) {
     return { results };
   }
 
-  const firstIndexOf = new Map<string, number>();
-  const duplicateOf = new Map<number, number>();
-  const unique: { id: string; name: string; index: number }[] = [];
+  const seenIds = new Set<string>();
+  const unique: { id: string; name: string }[] = [];
 
-  list.forEach((input, index) => {
-    const id = typeof input?.id === "string" ? input.id : "";
-
-    if (!FILE_ID.test(id)) {
-      results[index].error = "Upload not found";
-      return;
+  for (const item of items) {
+    if (!FILE_ID.test(item.id)) {
+      results[item.id].error = "Upload not found";
+      continue;
     }
 
-    const firstIndex = firstIndexOf.get(id);
-
-    if (firstIndex !== undefined) {
-      duplicateOf.set(index, firstIndex);
-      return;
+    if (seenIds.has(item.id)) {
+      continue;
     }
 
-    firstIndexOf.set(id, index);
-    unique.push({
-      id,
-      name: typeof input?.name === "string" ? input.name : "",
-      index,
-    });
-  });
+    seenIds.add(item.id);
+    unique.push(item);
+  }
 
   const existingRows = unique.length
     ? await db
@@ -485,6 +521,33 @@ export async function completeUploads(
   const existingIds = new Set(existingRows.map((row) => row.id));
   const pending = unique.filter((entry) => !existingIds.has(entry.id));
 
+  if (folderId !== null) {
+    const targetFolder =
+      typeof folderId === "string" && UUID_PATTERN.test(folderId)
+        ? await getActiveFolder(folderId, userId)
+        : null;
+
+    if (!targetFolder) {
+      for (const entry of unique) {
+        results[entry.id].error = "Folder not found";
+      }
+      await cleanupFailedUploads(
+        userId,
+        pending.map((entry) => ({
+          id: entry.id,
+          storageKey: storageKeyFor(
+            userId,
+            entry.id,
+            sanitizeFileName(entry.name),
+          ),
+        })),
+      );
+      return { error: "Folder not found", results };
+    }
+  }
+
+  const targetFolderId = folderId;
+
   const [{ maxUploadSizeBytes }, uploadConcurrency] = await Promise.all([
     getStoredAppSettings(),
     getUserUploadConcurrency(userId),
@@ -492,7 +555,6 @@ export async function completeUploads(
 
   type ReadyUpload = {
     id: string;
-    index: number;
     name: string;
     storageKey: string;
     size: number;
@@ -510,13 +572,13 @@ export async function completeUploads(
       const size = await objectSize(storageKey);
 
       if (size === null || size < 1) {
-        results[entry.index].error = "Upload not found";
+        results[entry.id].error = "Upload not found";
         reservationOnlyIds.push(entry.id);
         return;
       }
 
       if (size > maxUploadSizeBytes) {
-        results[entry.index].error =
+        results[entry.id].error =
           `File is larger than ${formatBytes(maxUploadSizeBytes)}`;
         cleanupItems.push({ id: entry.id, storageKey });
         return;
@@ -534,7 +596,6 @@ export async function completeUploads(
 
       ready.push({
         id: entry.id,
-        index: entry.index,
         name,
         storageKey,
         size,
@@ -589,6 +650,27 @@ export async function completeUploads(
           accepted.push(upload);
         }
 
+        if (accepted.length && targetFolderId) {
+          const [activeFolder] = await tx
+            .select({ id: folder.id })
+            .from(folder)
+            .where(
+              and(
+                eq(folder.id, targetFolderId),
+                eq(folder.userId, userId),
+                isNull(folder.deletedAt),
+              ),
+            )
+            .limit(1);
+
+          if (!activeFolder) {
+            for (const upload of accepted) {
+              failed.push({ upload, error: "Folder not found" });
+            }
+            accepted.length = 0;
+          }
+        }
+
         const inserted = accepted.length
           ? await tx
               .insert(file)
@@ -596,6 +678,7 @@ export async function completeUploads(
                 accepted.map((upload) => ({
                   id: upload.id,
                   userId,
+                  folderId: targetFolderId,
                   name: upload.name,
                   mimeType: upload.mimeType,
                   size: upload.size,
@@ -630,7 +713,7 @@ export async function completeUploads(
       });
 
       for (const item of outcome.failed) {
-        results[item.upload.index].error = item.error;
+        results[item.upload.id].error = item.error;
         cleanupItems.push({
           id: item.upload.id,
           storageKey: item.upload.storageKey,
@@ -638,7 +721,7 @@ export async function completeUploads(
       }
 
       for (const upload of outcome.conflicted) {
-        results[upload.index].error = "Could not save upload.";
+        results[upload.id].error = "Could not save upload.";
         cleanupItems.push({ id: upload.id, storageKey: upload.storageKey });
       }
 
@@ -647,7 +730,7 @@ export async function completeUploads(
       // The bytes are already in storage; remove them so a failed upload does
       // not leave an object nobody can see or delete.
       for (const upload of ready) {
-        results[upload.index].error = "Could not save upload.";
+        results[upload.id].error = "Could not save upload.";
         cleanupItems.push({ id: upload.id, storageKey: upload.storageKey });
       }
     }
@@ -660,10 +743,6 @@ export async function completeUploads(
     revalidatePath("/");
     revalidatePath("/recent");
     revalidatePath("/", "layout");
-  }
-
-  for (const [duplicateIndex, firstIndex] of duplicateOf) {
-    results[duplicateIndex] = { ...results[firstIndex] };
   }
 
   return { results };
@@ -702,6 +781,362 @@ export async function renameFile(
   revalidateFilePages(id);
 
   return { file: serializeFile(row) };
+}
+
+export async function createFolder(
+  parentId: string | null,
+  rawName: string,
+): Promise<{ error?: string; folder?: FolderRecord }> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  const parsed = validateFolderName(rawName);
+
+  if ("error" in parsed) {
+    return { error: parsed.error };
+  }
+
+  let parent: string | null = null;
+
+  if (parentId !== null) {
+    if (typeof parentId !== "string") {
+      return { error: "Folder not found" };
+    }
+
+    const parentFolder = await getActiveFolder(parentId, userId);
+
+    if (!parentFolder) {
+      return { error: "Folder not found" };
+    }
+
+    parent = parentFolder.id;
+  }
+
+  const [row] = await db
+    .insert(folder)
+    .values({
+      id: crypto.randomUUID(),
+      userId,
+      parentId: parent,
+      name: parsed.name,
+    })
+    .returning(folderRecordColumns);
+
+  revalidatePath("/");
+
+  return { folder: serializeFolder(row) };
+}
+
+const MAX_UPLOAD_FOLDER_PATHS = 2000;
+const MAX_UPLOAD_FOLDER_DEPTH = 64;
+
+// Creates the directory hierarchy for folder uploads under the destination,
+// reusing existing folders with the same name instead of duplicating them.
+export async function ensureUploadFolders(
+  destinationId: string | null,
+  paths: string[][],
+): Promise<{ error?: string; folderIds?: Record<string, string> }> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  const list = Array.isArray(paths) ? paths : [];
+
+  if (!list.length) {
+    return { folderIds: {} };
+  }
+
+  if (list.length > MAX_UPLOAD_FOLDER_PATHS) {
+    return { error: "Too many folders to create." };
+  }
+
+  let destination: string | null = null;
+
+  if (destinationId !== null) {
+    if (
+      typeof destinationId !== "string" ||
+      !UUID_PATTERN.test(destinationId)
+    ) {
+      return { error: "Folder not found" };
+    }
+
+    const target = await getActiveFolder(destinationId, userId);
+
+    if (!target) {
+      return { error: "Folder not found" };
+    }
+
+    destination = target.id;
+  }
+
+  const normalizedPaths: string[][] = [];
+
+  for (const rawPath of list) {
+    if (
+      !Array.isArray(rawPath) ||
+      rawPath.length === 0 ||
+      rawPath.length > MAX_UPLOAD_FOLDER_DEPTH
+    ) {
+      return { error: "Invalid folder path." };
+    }
+
+    const segments: string[] = [];
+
+    for (const rawSegment of rawPath) {
+      const parsed = validateFolderName(rawSegment);
+
+      if ("error" in parsed) {
+        return { error: parsed.error };
+      }
+
+      segments.push(parsed.name);
+    }
+
+    normalizedPaths.push(segments);
+  }
+
+  const ensured = await db.transaction(async (tx) => {
+    const activeFolders = await tx
+      .select({ id: folder.id, name: folder.name, parentId: folder.parentId })
+      .from(folder)
+      .where(and(eq(folder.userId, userId), isNull(folder.deletedAt)));
+    const existing = new Map<string, string>();
+    const keyFor = (parentId: string | null, name: string) =>
+      `${parentId ?? ""}\u0000${name.toLowerCase()}`;
+    let created = false;
+
+    for (const row of activeFolders) {
+      const key = keyFor(row.parentId, row.name);
+
+      if (!existing.has(key)) {
+        existing.set(key, row.id);
+      }
+    }
+
+    const memo = new Map<string, string>();
+    const folderIds: Record<string, string> = {};
+
+    for (const segments of normalizedPaths) {
+      const pathKey = uploadFolderPathKey(segments);
+      const cached = memo.get(pathKey);
+
+      if (cached) {
+        folderIds[pathKey] = cached;
+        continue;
+      }
+
+      let parentId = destination;
+
+      for (const segment of segments) {
+        const key = keyFor(parentId, segment);
+        const existingId = existing.get(key);
+
+        if (existingId) {
+          parentId = existingId;
+          continue;
+        }
+
+        const id = crypto.randomUUID();
+
+        await tx.insert(folder).values({
+          id,
+          userId,
+          parentId,
+          name: segment,
+        });
+        existing.set(key, id);
+        parentId = id;
+        created = true;
+      }
+
+      const resolvedId = parentId as string;
+
+      memo.set(pathKey, resolvedId);
+      folderIds[pathKey] = resolvedId;
+    }
+
+    return { folderIds, created };
+  });
+
+  if (ensured.created) {
+    revalidatePath("/");
+  }
+
+  return { folderIds: ensured.folderIds };
+}
+
+export async function renameFolder(
+  id: string,
+  rawName: string,
+): Promise<{ error?: string; folder?: FolderRecord }> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  if (!UUID_PATTERN.test(id)) {
+    return { error: "Folder not found" };
+  }
+
+  const parsed = validateFolderName(rawName);
+
+  if ("error" in parsed) {
+    return { error: parsed.error };
+  }
+
+  const [row] = await db
+    .update(folder)
+    .set({ name: parsed.name })
+    .where(
+      and(
+        eq(folder.id, id),
+        eq(folder.userId, userId),
+        isNull(folder.deletedAt),
+      ),
+    )
+    .returning(folderRecordColumns);
+
+  if (!row) {
+    return { error: "Folder not found" };
+  }
+
+  revalidatePath("/");
+
+  return { folder: serializeFolder(row) };
+}
+
+export async function moveItems(input: {
+  fileIds: string[];
+  folderIds: string[];
+  targetFolderId: string | null;
+}): Promise<{
+  error?: string;
+  movedFileIds?: string[];
+  movedFolderIds?: string[];
+}> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  const fileIds = normalizeFileIds(input?.fileIds ?? []);
+  const folderIds = normalizeFileIds(input?.folderIds ?? []);
+
+  if (!fileIds.length && !folderIds.length) {
+    return { movedFileIds: [], movedFolderIds: [] };
+  }
+
+  const rawTarget = input?.targetFolderId ?? null;
+
+  if (rawTarget !== null && typeof rawTarget !== "string") {
+    return { error: "Folder not found" };
+  }
+
+  type MoveResult =
+    { error: string } | { movedFileIds: string[]; movedFolderIds: string[] };
+
+  const moved = await db.transaction(async (tx): Promise<MoveResult> => {
+    // Serializes folder moves per user so concurrent moves cannot form a cycle.
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext('folder-move'), hashtext(${userId}))`,
+    );
+
+    const targetFolderId = rawTarget;
+    const activeFolders = await loadFolderTree(userId, "active", tx);
+    const targetError = validateMoveTarget(
+      activeFolders,
+      folderIds,
+      targetFolderId,
+    );
+
+    if (targetError) {
+      return { error: targetError };
+    }
+
+    const folderById = new Map(activeFolders.map((row) => [row.id, row]));
+    const activeFileTargets = fileIds.length
+      ? await tx
+          .select({ id: file.id, folderId: file.folderId })
+          .from(file)
+          .where(
+            and(
+              eq(file.userId, userId),
+              inArray(file.id, fileIds),
+              isNull(file.deletedAt),
+            ),
+          )
+      : [];
+    const activeFolderIds = folderIds.filter((id) => folderById.has(id));
+    const filesToMove = activeFileTargets
+      .filter((row) => row.folderId !== targetFolderId)
+      .map((row) => row.id);
+    const foldersToMove = activeFolderIds.filter(
+      (id) => folderById.get(id)?.parentId !== targetFolderId,
+    );
+    const existingCount = activeFileTargets.length + activeFolderIds.length;
+
+    if (
+      existingCount > 0 &&
+      filesToMove.length === 0 &&
+      foldersToMove.length === 0
+    ) {
+      return {
+        error:
+          existingCount === 1
+            ? "Item is already in this folder."
+            : "Items are already in this folder.",
+      };
+    }
+
+    const movedFiles = filesToMove.length
+      ? await tx
+          .update(file)
+          .set({ folderId: targetFolderId })
+          .where(
+            and(
+              eq(file.userId, userId),
+              inArray(file.id, filesToMove),
+              isNull(file.deletedAt),
+            ),
+          )
+          .returning({ id: file.id })
+      : [];
+    const movedFolders = foldersToMove.length
+      ? await tx
+          .update(folder)
+          .set({ parentId: targetFolderId })
+          .where(
+            and(
+              eq(folder.userId, userId),
+              inArray(folder.id, foldersToMove),
+              isNull(folder.deletedAt),
+            ),
+          )
+          .returning({ id: folder.id })
+      : [];
+
+    return {
+      movedFileIds: movedFiles.map((row) => row.id),
+      movedFolderIds: movedFolders.map((row) => row.id),
+    };
+  });
+
+  if ("error" in moved) {
+    return { error: moved.error };
+  }
+
+  if (moved.movedFileIds.length || moved.movedFolderIds.length) {
+    revalidatePath("/");
+  }
+
+  return moved;
 }
 
 export async function setStarred(
@@ -936,7 +1371,6 @@ export async function revokeShares(ids: string[]): Promise<BulkFileResult> {
 }
 
 // Soft delete: the rows and their bytes stay, but every active view hides them.
-// Share tokens are revoked so trashed files cannot be opened by old links.
 export async function trashFiles(ids: string[]): Promise<BulkFileResult> {
   const userId = await currentUserId();
 
@@ -950,29 +1384,84 @@ export async function trashFiles(ids: string[]): Promise<BulkFileResult> {
     return { ids: [] };
   }
 
-  const rows = await db
-    .update(file)
-    .set({
-      deletedAt: new Date(),
-      shareToken: null,
-      shareExpiresAt: null,
-      sharePasswordHash: null,
-    })
-    .where(
-      and(
-        eq(file.userId, userId),
-        inArray(file.id, fileIds),
-        isNull(file.deletedAt),
-      ),
-    )
-    .returning({ id: file.id });
-  const trashedIds = rows.map((row) => row.id);
+  const trashedIds = await trashUnit.trashFiles(userId, fileIds);
 
   if (trashedIds.length) {
     revalidateFilePages(trashedIds);
   }
 
   return { ids: trashedIds };
+}
+
+export async function trashFolders(ids: string[]): Promise<BulkFileResult> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  const folderIds = normalizeFileIds(ids);
+
+  if (!folderIds.length) {
+    return { ids: [] };
+  }
+
+  const result = await trashUnit.trashFolders(userId, folderIds);
+
+  if (result.folderIds.length) {
+    revalidateFilePages(result.fileIds);
+  }
+
+  return { ids: result.folderIds };
+}
+
+export async function restoreFolders(ids: string[]): Promise<BulkFileResult> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  const folderIds = normalizeFileIds(ids);
+
+  if (!folderIds.length) {
+    return { ids: [] };
+  }
+
+  const restoredIds = await trashUnit.restoreFolders(userId, folderIds);
+
+  if (restoredIds.length) {
+    revalidateFilePages();
+  }
+
+  return { ids: restoredIds };
+}
+
+export async function deleteFoldersForever(
+  ids: string[],
+): Promise<BulkFileResult> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  const folderIds = normalizeFileIds(ids);
+
+  if (!folderIds.length) {
+    return { ids: [] };
+  }
+
+  const rootIds = await trashUnit.deleteFoldersForever(userId, folderIds);
+
+  if (!rootIds.length) {
+    return { ids: [] };
+  }
+
+  revalidateFilePages();
+  revalidatePath("/", "layout");
+
+  return { ids: rootIds };
 }
 
 export async function restoreFiles(ids: string[]): Promise<BulkFileResult> {
@@ -988,18 +1477,7 @@ export async function restoreFiles(ids: string[]): Promise<BulkFileResult> {
     return { ids: [] };
   }
 
-  const rows = await db
-    .update(file)
-    .set({ deletedAt: null })
-    .where(
-      and(
-        eq(file.userId, userId),
-        inArray(file.id, fileIds),
-        isNotNull(file.deletedAt),
-      ),
-    )
-    .returning({ id: file.id });
-  const restoredIds = rows.map((row) => row.id);
+  const restoredIds = await trashUnit.restoreFiles(userId, fileIds);
 
   if (restoredIds.length) {
     revalidateFilePages(restoredIds);
@@ -1024,28 +1502,11 @@ export async function deleteFilesForever(
     return { ids: [] };
   }
 
-  const rows = await db
-    .select({ id: file.id, storageKey: file.storageKey })
-    .from(file)
-    .where(
-      and(
-        eq(file.userId, userId),
-        inArray(file.id, fileIds),
-        isNotNull(file.deletedAt),
-      ),
-    );
+  const rowIds = await trashUnit.deleteFilesForever(userId, fileIds);
 
-  if (!rows.length) {
+  if (!rowIds.length) {
     return { ids: [] };
   }
-
-  const rowIds = rows.map((row) => row.id);
-
-  // Object delete is idempotent, so a retry after a failed row delete is safe.
-  await deleteObjects(rows.map((row) => row.storageKey));
-  await db
-    .delete(file)
-    .where(and(eq(file.userId, userId), inArray(file.id, rowIds)));
 
   revalidateFilePages(rowIds);
   revalidatePath("/", "layout");
@@ -1060,20 +1521,11 @@ export async function emptyTrash(): Promise<{ error?: string }> {
     return { error: "Unauthorized" };
   }
 
-  const rows = await db
-    .select({ storageKey: file.storageKey })
-    .from(file)
-    .where(and(eq(file.userId, userId), isNotNull(file.deletedAt)));
+  const cleared = await trashUnit.emptyTrash(userId);
 
-  if (!rows.length) {
+  if (!cleared) {
     return {};
   }
-
-  await deleteObjects(rows.map((row) => row.storageKey));
-
-  await db
-    .delete(file)
-    .where(and(eq(file.userId, userId), isNotNull(file.deletedAt)));
 
   revalidateFilePages();
   revalidatePath("/", "layout");

@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { requireUser } from "@/lib/auth/session";
 import { listTrashedFiles } from "@/lib/queries/file";
+import { listTrashedFolders } from "@/lib/queries/folder";
 
 import { DriveBrowserSkeleton } from "../_components/drive-browser";
 import { TrashFiles } from "./_components/trash-files";
@@ -19,9 +20,12 @@ async function TrashFileList() {
     redirect("/login");
   }
 
-  const files = await listTrashedFiles(user.id);
+  const [folders, files] = await Promise.all([
+    listTrashedFolders(user.id),
+    listTrashedFiles(user.id),
+  ]);
 
-  return <TrashFiles files={files} />;
+  return <TrashFiles folders={folders} files={files} />;
 }
 
 export default function TrashPage() {

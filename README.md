@@ -8,10 +8,12 @@ S3-compatible storage, and keeps account management in your hands.
 
 ## Features
 
-- **Drive browser** — search, multi-select, rename, trash, restore, and download
-  files.
-- **Drag-and-drop uploads** — drop files on the page or in the upload dialog,
-  with per-file progress and size limits.
+- **Drive browser** — nested folders, global search, multi-select, move, rename,
+  trash, restore, drag-and-drop moving, and download files and folders (including
+  folder ZIP downloads).
+- **Drag-and-drop uploads** — drop files or OS folders on the page, onto a folder
+  row, or in the upload dialog, with nested folder structure preserved, per-file
+  progress, and size limits.
 - **Previews** — image, video, audio, PDF, and text files open in the browser.
 - **Private accounts** — email or username sign-in; public sign-up is disabled.
 - **First-run onboarding** — the first account becomes the root admin.
@@ -74,6 +76,18 @@ S3-compatible storage, and keeps account management in your hands.
 5. Open [http://localhost:3000](http://localhost:3000). With an empty database
    you land on onboarding, where you create the first admin account.
 
+## Testing
+
+```bash
+pnpm test       # unit + integration
+pnpm test:e2e   # Playwright; install the browser once with
+                # pnpm exec playwright install chromium
+```
+
+Integration and e2e create `terasandi_test` and `terasandi_e2e` from
+`DATABASE_URL` and apply migrations, so the Postgres container must be running.
+E2E builds the app and serves it on port 3100.
+
 ## Environment variables
 
 All variables live in `.env`; `.env.example` documents the full set.
@@ -97,6 +111,10 @@ All variables live in `.env`; `.env.example` documents the full set.
 | `pnpm build`                       | Production build (standalone output).                                               |
 | `pnpm start`                       | Serve the standalone build locally (`node .next/standalone/server.js`).             |
 | `pnpm check`                       | Format check, lint, and build.                                                      |
+| `pnpm test`                        | Unit and integration tests.                                                         |
+| `pnpm test:unit`                   | Vitest unit tests (no database).                                                    |
+| `pnpm test:integration`            | Vitest integration tests against a separate Postgres database.                      |
+| `pnpm test:e2e`                    | Playwright end-to-end tests against a production build.                             |
 | `pnpm lint`                        | ESLint.                                                                             |
 | `pnpm format`                      | Format with Prettier.                                                               |
 | `pnpm db:up` / `db:down`           | Start / stop the Postgres container.                                                |

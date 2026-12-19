@@ -9,17 +9,11 @@ import {
   grantShareAccess,
   isShareLocked,
   recordShareFailure,
+  shareClientIp,
   verifySharePassword,
 } from "@/lib/files/share-access";
 
 const INVALID = "This link is not valid.";
-
-function clientKey(token: string, requestHeaders: Headers) {
-  const forwarded = requestHeaders.get("x-forwarded-for");
-  const ip = forwarded?.split(",")[0]?.trim() || "unknown";
-
-  return `${token}:${ip}`;
-}
 
 export async function unlockSharedFile(
   token: string,
@@ -40,7 +34,7 @@ export async function unlockSharedFile(
     return { error: INVALID };
   }
 
-  const key = clientKey(token, await headers());
+  const key = `${token}:${shareClientIp(await headers())}`;
 
   if (await isShareLocked(key)) {
     return { error: "Too many attempts. Try again in 15 minutes." };

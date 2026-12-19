@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
@@ -7,7 +8,7 @@ import { Brand } from "@/components/brand";
 import { FilePreview } from "@/components/file-preview";
 import { getFileByShareToken } from "@/lib/queries/file";
 import { readResponse, SHARE_TOKEN_PATTERN } from "@/lib/files/record";
-import { hasShareAccess } from "@/lib/files/share-access";
+import { hasShareAccess, isShareViewLimited } from "@/lib/files/share-access";
 import { createReadUrl } from "@/lib/files/storage";
 
 import { UnlockForm } from "./_components/unlock-form";
@@ -59,7 +60,7 @@ function SharedFrame({
   return (
     <main className="flex min-h-svh flex-col">
       <SharedHeader note={note} />
-      {children}
+      <div className="flex flex-1 flex-col p-4">{children}</div>
     </main>
   );
 }
@@ -112,6 +113,16 @@ export default async function SharedFilePage({
   params: Promise<{ token: string }>;
 }) {
   const { token } = await params;
+
+  if (await isShareViewLimited(await headers())) {
+    return (
+      <SharedFrame note="Too many requests">
+        <p className="text-sm text-muted-foreground">
+          Too many requests. Try again in a minute.
+        </p>
+      </SharedFrame>
+    );
+  }
 
   return <SharedFile token={token} />;
 }

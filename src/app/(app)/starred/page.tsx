@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { requireUser } from "@/lib/auth/session";
 import { listStarredFiles } from "@/lib/queries/file";
+import { listFolderTree } from "@/lib/queries/folder";
 
 import { DriveBrowserSkeleton } from "../_components/drive-browser";
 import { StarredFiles } from "./_components/starred-files";
@@ -19,9 +20,12 @@ async function StarredFileList() {
     redirect("/login");
   }
 
-  const files = await listStarredFiles(user.id);
+  const [files, folders] = await Promise.all([
+    listStarredFiles(user.id),
+    listFolderTree(user.id),
+  ]);
 
-  return <StarredFiles files={files} />;
+  return <StarredFiles files={files} folders={folders} />;
 }
 
 export default function StarredPage() {

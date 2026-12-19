@@ -16,6 +16,7 @@ export type FileKind =
 
 export type FileRecord = {
   id: string;
+  folderId: string | null;
   name: string;
   mimeType: string;
   size: number;
@@ -226,6 +227,7 @@ export function readResponse(mimeType: string, name: string, inline: boolean) {
 
 export function serializeFile(row: {
   id: string;
+  folderId: string | null;
   name: string;
   mimeType: string;
   size: number;
@@ -240,6 +242,7 @@ export function serializeFile(row: {
 }): FileRecord {
   return {
     id: row.id,
+    folderId: row.folderId,
     name: row.name,
     mimeType: row.mimeType,
     size: row.size,
