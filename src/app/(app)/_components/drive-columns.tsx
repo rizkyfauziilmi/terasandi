@@ -4,6 +4,9 @@ import { createColumnHelper } from "@tanstack/react-table";
 import {
   DownloadIcon,
   EyeIcon,
+  FolderIcon,
+  FolderInputIcon,
+  FolderOpenIcon,
   MoreHorizontalIcon,
   PencilIcon,
   Share2Icon,
@@ -35,20 +38,74 @@ import {
 } from "@/lib/files/record";
 import { notifyError } from "@/lib/ui/notify";
 
+import type { DriveItem } from "./drive-item";
+
 export type DriveColumnActions = {
-  onRename: (file: FileRecord) => void;
+  onRename: (item: DriveItem) => void;
   onShare: (file: FileRecord) => void;
   onStar: (file: FileRecord, starred: boolean) => void;
-  onDelete: (file: FileRecord) => void;
+  onMove: (item: DriveItem) => void;
+  onDelete: (item: DriveItem) => void;
 };
 
 function DriveRowActions({
-  file,
+  item,
   onRename,
   onShare,
   onStar,
+  onMove,
   onDelete,
-}: DriveColumnActions & { file: FileRecord }) {
+}: DriveColumnActions & { item: DriveItem }) {
+  if (item.kind === "folder") {
+    const folder = item.record;
+
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`Actions for ${folder.name}`}
+            />
+          }
+        >
+          <MoreHorizontalIcon />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-44">
+          <DropdownMenuItem render={<Link href={`/?folder=${folder.id}`} />}>
+            <FolderOpenIcon />
+            Open
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            render={<a href={`/api/folders/${folder.id}/download`} download />}
+          >
+            <DownloadIcon />
+            Download as ZIP
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onRename(item)}>
+            <PencilIcon />
+            Rename
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onMove(item)}>
+            <FolderInputIcon />
+            Move to…
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => onDelete(item)}
+          >
+            <Trash2Icon />
+            Move to trash
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
+
+  const file = item.record;
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -85,7 +142,7 @@ function DriveRowActions({
           <DownloadIcon />
           Download
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => onRename(file)}>
+        <DropdownMenuItem onClick={() => onRename(item)}>
           <PencilIcon />
           Rename
         </DropdownMenuItem>
@@ -93,12 +150,16 @@ function DriveRowActions({
           <Share2Icon />
           Share
         </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => onMove(item)}>
+          <FolderInputIcon />
+          Move to…
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onStar(file, !file.starredAt)}>
           <StarIcon className={file.starredAt ? "fill-current" : undefined} />
           {file.starredAt ? "Remove from starred" : "Add to starred"}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" onClick={() => onDelete(file)}>
+        <DropdownMenuItem variant="destructive" onClick={() => onDelete(item)}>
           <Trash2Icon />
           Move to trash
         </DropdownMenuItem>
@@ -107,21 +168,39 @@ function DriveRowActions({
   );
 }
 
-const columnHelper = createColumnHelper<DataTableFeatures, FileRecord>();
+const columnHelper = createColumnHelper<DataTableFeatures, DriveItem>();
 
 export function createDriveFileColumns(actions: DriveColumnActions) {
   return columnHelper.columns([
     createDataTableSelectColumn(columnHelper, {
-      label: "Select all files on this page",
-      getRowLabel: (file) => file.name,
+      label: "Select all items on this page",
+      getRowLabel: (item) => item.record.name,
     }),
-    columnHelper.accessor("name", {
+    columnHelper.accessor((item) => item.record.name, {
+      id: "name",
       filterFn: "includesString",
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Name" />
       ),
       cell: ({ row }) => {
-        const file = row.original;
+        const item = row.original;
+
+        if (item.kind === "folder") {
+          return (
+            <div className="flex items-center gap-2">
+              <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
+              <Link
+                href={`/?folder=${item.record.id}`}
+                className="truncate font-medium hover:underline"
+                title={item.record.name}
+              >
+                {item.record.name}
+              </Link>
+            </div>
+          );
+        }
+
+        const file = item.record;
 
         return (
           <div className="flex items-center gap-2">
@@ -148,37 +227,52 @@ export function createDriveFileColumns(actions: DriveColumnActions) {
       },
       meta: { label: "Name", cellClassName: "max-w-0 py-2" },
     }),
-    columnHelper.accessor((row) => new Date(row.updatedAt).getTime(), {
+    columnHelper.accessor((item) => new Date(item.record.updatedAt).getTime(), {
       id: "updatedAt",
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Modified" />
       ),
       cell: ({ row }) =>
-        FILE_DATE_FORMAT.format(new Date(row.original.updatedAt)),
+        FILE_DATE_FORMAT.format(new Date(row.original.record.updatedAt)),
       meta: {
         label: "Modified",
         headerClassName: "hidden sm:table-cell",
         cellClassName: "hidden text-muted-foreground sm:table-cell",
       },
     }),
-    columnHelper.accessor("size", {
-      header: ({ column }) => (
-        <DataTableColumnHeader column={column} title="Size" />
-      ),
-      cell: ({ row }) => formatBytes(row.original.size),
-      meta: {
-        label: "Size",
-        headerClassName: "hidden md:table-cell",
-        cellClassName:
-          "hidden text-muted-foreground tabular-nums md:table-cell",
+    columnHelper.accessor(
+      (item) =>
+        item.kind === "file" ? item.record.size : item.record.fileCount,
+      {
+        id: "size",
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title="Size" />
+        ),
+        cell: ({ row }) => {
+          const item = row.original;
+
+          if (item.kind === "file") {
+            return formatBytes(item.record.size);
+          }
+
+          const count = item.record.fileCount;
+
+          return `${count} ${count === 1 ? "file" : "files"}`;
+        },
+        meta: {
+          label: "Size",
+          headerClassName: "hidden md:table-cell",
+          cellClassName:
+            "hidden text-muted-foreground tabular-nums md:table-cell",
+        },
       },
-    }),
+    ),
     columnHelper.display({
       id: "actions",
       enableSorting: false,
       enableHiding: false,
       header: () => <span className="sr-only">Actions</span>,
-      cell: ({ row }) => <DriveRowActions file={row.original} {...actions} />,
+      cell: ({ row }) => <DriveRowActions item={row.original} {...actions} />,
       meta: { headerClassName: "w-10 pr-4", cellClassName: "w-10 pr-4" },
     }),
   ]);

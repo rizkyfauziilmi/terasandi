@@ -33,11 +33,18 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import type { FolderRecord } from "@/lib/files/folder";
 import { FILE_TOAST_ID, type FileRecord } from "@/lib/files/record";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
 import { createSharedLinkColumns } from "./shared-columns";
 
-export function SharedLinks({ files }: { files: FileRecord[] }) {
+export function SharedLinks({
+  files,
+  folders,
+}: {
+  files: FileRecord[];
+  folders: FolderRecord[];
+}) {
   const [shareTarget, setShareTarget] = useState<FileRecord | null>(null);
   const [revokeTargets, setRevokeTargets] = useState<FileRecord[] | null>(null);
   const [isRevoking, setIsRevoking] = useState(false);
@@ -48,8 +55,8 @@ export function SharedLinks({ files }: { files: FileRecord[] }) {
     [],
   );
   const columns = useMemo(
-    () => createSharedLinkColumns(handleManage),
-    [handleManage],
+    () => createSharedLinkColumns(handleManage, folders),
+    [handleManage, folders],
   );
   const table = useDataTable({
     data: files,

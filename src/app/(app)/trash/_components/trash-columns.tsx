@@ -1,7 +1,12 @@
 "use client";
 
 import { createColumnHelper } from "@tanstack/react-table";
-import { MoreHorizontalIcon, RotateCcwIcon, Trash2Icon } from "lucide-react";
+import {
+  FolderIcon,
+  MoreHorizontalIcon,
+  RotateCcwIcon,
+  Trash2Icon,
+} from "lucide-react";
 
 import {
   createDataTableSelectColumn,
@@ -16,18 +21,20 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { FILE_DATE_FORMAT, type FileRecord } from "@/lib/files/record";
+import { FILE_DATE_FORMAT } from "@/lib/files/record";
 
-function TrashFileActions({
-  file,
+import type { TrashItem } from "./trash-item";
+
+function TrashItemActions({
+  item,
   isBusy,
   onRestore,
   onDeleteForever,
 }: {
-  file: FileRecord;
+  item: TrashItem;
   isBusy: boolean;
-  onRestore: (file: FileRecord) => void;
-  onDeleteForever: (file: FileRecord) => void;
+  onRestore: (item: TrashItem) => void;
+  onDeleteForever: (item: TrashItem) => void;
 }) {
   return (
     <DropdownMenu>
@@ -36,7 +43,7 @@ function TrashFileActions({
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label={`Actions for ${file.name}`}
+            aria-label={`Actions for ${item.record.name}`}
             disabled={isBusy}
           />
         }
@@ -44,14 +51,14 @@ function TrashFileActions({
         <MoreHorizontalIcon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
-        <DropdownMenuItem disabled={isBusy} onClick={() => onRestore(file)}>
+        <DropdownMenuItem disabled={isBusy} onClick={() => onRestore(item)}>
           <RotateCcwIcon />
           Restore
         </DropdownMenuItem>
         <DropdownMenuItem
           variant="destructive"
           disabled={isBusy}
-          onClick={() => onDeleteForever(file)}
+          onClick={() => onDeleteForever(item)}
         >
           <Trash2Icon />
           Delete forever
@@ -61,7 +68,7 @@ function TrashFileActions({
   );
 }
 
-const columnHelper = createColumnHelper<DataTableFeatures, FileRecord>();
+const columnHelper = createColumnHelper<DataTableFeatures, TrashItem>();
 
 export function createTrashFileColumns({
   busyId,
@@ -69,30 +76,35 @@ export function createTrashFileColumns({
   onDeleteForever,
 }: {
   busyId: string | null;
-  onRestore: (file: FileRecord) => void;
-  onDeleteForever: (file: FileRecord) => void;
+  onRestore: (item: TrashItem) => void;
+  onDeleteForever: (item: TrashItem) => void;
 }) {
   return columnHelper.columns([
     createDataTableSelectColumn(columnHelper, {
-      label: "Select all files on this page",
-      getRowLabel: (file) => file.name,
+      label: "Select all items on this page",
+      getRowLabel: (item) => item.record.name,
     }),
-    columnHelper.accessor("name", {
+    columnHelper.accessor((item) => item.record.name, {
+      id: "name",
       filterFn: "includesString",
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Name" />
       ),
       cell: ({ row }) => {
-        const file = row.original;
+        const item = row.original;
 
         return (
           <div className="flex items-center gap-2">
-            <FileTypeIcon
-              mimeType={file.mimeType}
-              className="size-4 shrink-0 text-muted-foreground"
-            />
-            <span className="truncate" title={file.name}>
-              {file.name}
+            {item.kind === "folder" ? (
+              <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
+            ) : (
+              <FileTypeIcon
+                mimeType={item.record.mimeType}
+                className="size-4 shrink-0 text-muted-foreground"
+              />
+            )}
+            <span className="truncate" title={item.record.name}>
+              {item.record.name}
             </span>
           </div>
         );
@@ -104,15 +116,16 @@ export function createTrashFileColumns({
       },
     }),
     columnHelper.accessor(
-      (row) => (row.deletedAt ? new Date(row.deletedAt).getTime() : 0),
+      (item) =>
+        item.record.deletedAt ? new Date(item.record.deletedAt).getTime() : 0,
       {
         id: "deletedAt",
         header: ({ column }) => (
           <DataTableColumnHeader column={column} title="Deleted" />
         ),
         cell: ({ row }) =>
-          row.original.deletedAt
-            ? FILE_DATE_FORMAT.format(new Date(row.original.deletedAt))
+          row.original.record.deletedAt
+            ? FILE_DATE_FORMAT.format(new Date(row.original.record.deletedAt))
             : "—",
         meta: { label: "Deleted", cellClassName: "text-muted-foreground" },
       },
@@ -123,9 +136,9 @@ export function createTrashFileColumns({
       enableHiding: false,
       header: () => <span className="sr-only">Actions</span>,
       cell: ({ row }) => (
-        <TrashFileActions
-          file={row.original}
-          isBusy={busyId === row.original.id}
+        <TrashItemActions
+          item={row.original}
+          isBusy={busyId === row.original.record.id}
           onRestore={onRestore}
           onDeleteForever={onDeleteForever}
         />

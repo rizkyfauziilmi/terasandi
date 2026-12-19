@@ -30,6 +30,7 @@ import {
   type Column,
   type ColumnHelper,
   type ReactTable,
+  type Row,
   type RowData,
   type TableOptions,
 } from "@tanstack/react-table";
@@ -411,15 +412,28 @@ export function DataTablePagination<TData extends RowData>({
   );
 }
 
+export type DataTableRowProps<TData extends RowData> = {
+  row: Row<DataTableFeatures, TData>;
+  className?: string;
+  rowProps: React.ComponentProps<"tr">;
+  children: React.ReactNode;
+};
+
 type DataTableProps<TData extends RowData> = {
   table: DataTableInstance<TData>;
   rowClassName?: string;
+  getRowProps?: (
+    row: Row<DataTableFeatures, TData>,
+  ) => React.ComponentProps<"tr">;
+  renderRow?: (props: DataTableRowProps<TData>) => React.ReactNode;
   emptyRow?: React.ReactNode;
 };
 
 export function DataTable<TData extends RowData>({
   table,
   rowClassName,
+  getRowProps,
+  renderRow,
   emptyRow,
 }: DataTableProps<TData>) {
   const rows = table.getRowModel().rows;
@@ -445,22 +459,40 @@ export function DataTable<TData extends RowData>({
       </TableHeader>
       <TableBody>
         {rows.length > 0
-          ? rows.map((row) => (
-              <TableRow
-                key={row.id}
-                className={rowClassName}
-                data-state={row.getIsSelected() ? "selected" : undefined}
-              >
-                {row.getVisibleCells().map((cell) => (
-                  <TableCell
-                    key={cell.id}
-                    className={cn(cell.column.columnDef.meta?.cellClassName)}
-                  >
-                    <table.FlexRender cell={cell} />
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))
+          ? rows.map((row) => {
+              const { className: rowPropsClassName, ...rowProps } =
+                getRowProps?.(row) ?? {};
+              const className = cn(rowClassName, rowPropsClassName);
+              const cells = row.getVisibleCells().map((cell) => (
+                <TableCell
+                  key={cell.id}
+                  className={cn(cell.column.columnDef.meta?.cellClassName)}
+                >
+                  <table.FlexRender cell={cell} />
+                </TableCell>
+              ));
+
+              return (
+                <React.Fragment key={row.id}>
+                  {renderRow ? (
+                    renderRow({
+                      row,
+                      className,
+                      rowProps,
+                      children: cells,
+                    })
+                  ) : (
+                    <TableRow
+                      {...rowProps}
+                      className={className}
+                      data-state={row.getIsSelected() ? "selected" : undefined}
+                    >
+                      {cells}
+                    </TableRow>
+                  )}
+                </React.Fragment>
+              );
+            })
           : (emptyRow ?? (
               <TableRow className="hover:bg-transparent">
                 <TableCell

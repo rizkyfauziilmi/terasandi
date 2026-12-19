@@ -11,6 +11,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { Readable } from "node:stream";
 
 const BUCKET = process.env.S3_BUCKET || "terasandi";
 
@@ -176,6 +177,23 @@ export async function readObjectHead(key: string, bytes: number) {
   }
 
   return object.Body.transformToByteArray();
+}
+
+// Streams an object for server-side transforms like folder ZIP archives.
+export async function readObjectStream(key: string): Promise<Readable> {
+  const object = await s3.send(
+    new GetObjectCommand({ Bucket: BUCKET, Key: key }),
+  );
+
+  if (!object.Body) {
+    throw new Error("Stored object not found.");
+  }
+
+  return Readable.fromWeb(
+    object.Body.transformToWebStream() as Parameters<
+      typeof Readable.fromWeb
+    >[0],
+  );
 }
 
 // Used for avatars only: the object has already been size-checked and is

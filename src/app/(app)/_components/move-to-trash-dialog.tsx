@@ -1,6 +1,5 @@
 "use client";
 
-import type { FileRecord } from "@/lib/files/record";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,8 +11,14 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
+export type MoveToTrashTarget = {
+  id: string;
+  name: string;
+  kind: "file" | "folder";
+};
+
 type MoveToTrashDialogProps = {
-  targets: FileRecord[] | null;
+  targets: MoveToTrashTarget[] | null;
   pending: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void;
@@ -26,12 +31,19 @@ export function MoveToTrashDialog({
   onConfirm,
 }: MoveToTrashDialogProps) {
   const count = targets?.length ?? 0;
+  const single = count === 1 ? targets?.[0] : null;
   const title =
-    count === 1 ? "Move file to trash?" : `Move ${count} files to trash?`;
+    count === 1
+      ? single?.kind === "folder"
+        ? "Move folder to trash?"
+        : "Move file to trash?"
+      : `Move ${count} items to trash?`;
   const description =
     count === 1
-      ? `“${targets?.[0].name}” will be moved to the trash. You can restore it later.`
-      : `The ${count} selected files will be moved to the trash. You can restore them later.`;
+      ? single?.kind === "folder"
+        ? `“${single.name}” and everything inside it will be moved to the trash. You can restore it later.`
+        : `“${single?.name}” will be moved to the trash. You can restore it later.`
+      : `The ${count} selected items will be moved to the trash. You can restore them later.`;
 
   return (
     <AlertDialog open={targets !== null} onOpenChange={onOpenChange}>
@@ -51,7 +63,7 @@ export function MoveToTrashDialog({
               ? "Moving…"
               : count === 1
                 ? "Move to trash"
-                : `Move ${count} files to trash`}
+                : `Move ${count} items to trash`}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

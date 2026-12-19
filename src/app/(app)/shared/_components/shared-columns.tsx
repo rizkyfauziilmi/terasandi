@@ -5,6 +5,7 @@ import { CheckIcon, CopyIcon, LinkIcon, LockIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { FileLocation } from "@/app/(app)/_components/file-location";
 import {
   createDataTableSelectColumn,
   DataTableColumnHeader,
@@ -13,6 +14,7 @@ import {
 import { FileTypeIcon } from "@/components/file-icon";
 import { Button } from "@/components/ui/button";
 import { copyText } from "@/lib/ui/clipboard";
+import type { FolderRecord } from "@/lib/files/folder";
 import {
   FILE_TOAST_ID,
   shareExpiryLabel,
@@ -82,7 +84,10 @@ function SharedLinkActions({
 
 const columnHelper = createColumnHelper<DataTableFeatures, FileRecord>();
 
-export function createSharedLinkColumns(onManage: (file: FileRecord) => void) {
+export function createSharedLinkColumns(
+  onManage: (file: FileRecord) => void,
+  folders: FolderRecord[],
+) {
   return columnHelper.columns([
     createDataTableSelectColumn(columnHelper, {
       label: "Select all files on this page",
@@ -123,6 +128,17 @@ export function createSharedLinkColumns(onManage: (file: FileRecord) => void) {
         headerClassName: "pl-4",
         cellClassName: "max-w-0 py-2 pl-4",
       },
+    }),
+    columnHelper.accessor("folderId", {
+      id: "location",
+      enableSorting: false,
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} title="Location" />
+      ),
+      cell: ({ row }) => (
+        <FileLocation folderId={row.original.folderId} folders={folders} />
+      ),
+      meta: { label: "Location", cellClassName: "max-w-48" },
     }),
     columnHelper.accessor(
       (row) =>

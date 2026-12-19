@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { requireUser } from "@/lib/auth/session";
 import { listRecentFiles } from "@/lib/queries/file";
+import { listFolderTree } from "@/lib/queries/folder";
 
 import { DriveBrowserSkeleton } from "../_components/drive-browser";
 import { RecentFiles } from "./_components/recent-files";
@@ -19,9 +20,12 @@ async function RecentFileList() {
     redirect("/login");
   }
 
-  const files = await listRecentFiles(user.id);
+  const [files, folders] = await Promise.all([
+    listRecentFiles(user.id),
+    listFolderTree(user.id),
+  ]);
 
-  return <RecentFiles files={files} />;
+  return <RecentFiles files={files} folders={folders} />;
 }
 
 export default function RecentPage() {

@@ -59,7 +59,7 @@ function SharedFrame({
   return (
     <main className="flex min-h-svh flex-col">
       <SharedHeader note={note} />
-      {children}
+      <div className="p-4">{children}</div>
     </main>
   );
 }

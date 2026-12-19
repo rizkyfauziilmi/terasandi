@@ -4,6 +4,7 @@ import {
   ClockIcon,
   FolderIcon,
   LayoutDashboardIcon,
+  SearchIcon,
   Share2Icon,
   StarIcon,
   Trash2Icon,
@@ -11,7 +12,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { Brand } from "@/components/brand";
 import {
@@ -31,6 +32,7 @@ import {
 import { authClient } from "@/lib/auth/client";
 import { parseUser } from "@/lib/user/profile";
 import { version } from "../../../../package.json";
+import { SearchInput } from "./search-input";
 
 type NavItem = {
   href: string;
@@ -46,6 +48,7 @@ const DASHBOARD_ITEM: NavItem = {
 
 const NAV_ITEMS: NavItem[] = [
   { title: "My drive", icon: FolderIcon, href: "/" },
+  { title: "Search", icon: SearchIcon, href: "/search" },
   { title: "Recent", icon: ClockIcon, href: "/recent" },
   { title: "Shared", icon: Share2Icon, href: "/shared" },
   { title: "Starred", icon: StarIcon, href: "/starred" },
@@ -104,6 +107,19 @@ export function AppSidebar({ storageUsage }: { storageUsage: ReactNode }) {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
+
+      <div className="px-2 pb-2 group-data-[collapsible=icon]:hidden">
+        <Suspense
+          fallback={
+            <div className="h-8 rounded-lg border border-input bg-background" />
+          }
+        >
+          <SearchInput
+            placeholder="Search drive"
+            onSubmit={() => setOpenMobile(false)}
+          />
+        </Suspense>
+      </div>
 
       <SidebarNavMenu pathname={pathname} />
       <SidebarFooter className="group-data-[collapsible=icon]:hidden">

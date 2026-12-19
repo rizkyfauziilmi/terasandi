@@ -1,7 +1,7 @@
 "use client";
 
 import { StarIcon, StarOffIcon } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { RowSelectionState, SortingState } from "@tanstack/react-table";
 
 import { setStarredMany } from "@/app/(app)/actions";
@@ -22,17 +22,25 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import type { FolderRecord } from "@/lib/files/folder";
 import { FILE_TOAST_ID, type FileRecord } from "@/lib/files/record";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
-import { starredFileColumns } from "./starred-columns";
+import { createStarredFileColumns } from "./starred-columns";
 
-export function StarredFiles({ files }: { files: FileRecord[] }) {
+export function StarredFiles({
+  files,
+  folders,
+}: {
+  files: FileRecord[];
+  folders: FolderRecord[];
+}) {
   const [isRemoving, setIsRemoving] = useState(false);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [sorting, setSorting] = useState<SortingState>([]);
+  const columns = useMemo(() => createStarredFileColumns(folders), [folders]);
   const table = useDataTable({
     data: files,
-    columns: starredFileColumns,
+    columns,
     getRowId: (file) => file.id,
     state: { rowSelection, sorting },
     onRowSelectionChange: setRowSelection,
