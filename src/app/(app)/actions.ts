@@ -23,14 +23,13 @@ import { file, folder, uploadReservation, user } from "@/db/schema";
 import { requireUser } from "@/lib/auth/session";
 import {
   collectFolderSubtreeIds,
-  getFolderAncestors,
-  getFolderPath,
   getFolderSubtree,
   getTopMostFolderIds,
   serializeFolder,
   UUID_PATTERN,
   type FolderRecord,
 } from "@/lib/files/folder";
+import { validateMoveTarget } from "@/lib/files/move-destination";
 import { fileRecordColumns, getFileById } from "@/lib/queries/file";
 import { loadFolderTree } from "@/lib/queries/folder";
 import { folderNameSchema } from "./_components/folder-schema";
@@ -1129,62 +1128,19 @@ export async function moveItems(input: {
       sql`select pg_advisory_xact_lock(hashtext('folder-move'), hashtext(${userId}))`,
     );
 
-    let targetFolderId: string | null = null;
-
-    if (rawTarget !== null) {
-      if (!UUID_PATTERN.test(rawTarget)) {
-        return { error: "Folder not found" };
-      }
-
-      const [target] = await tx
-        .select({ id: folder.id })
-        .from(folder)
-        .where(
-          and(
-            eq(folder.id, rawTarget),
-            eq(folder.userId, userId),
-            isNull(folder.deletedAt),
-          ),
-        )
-        .limit(1);
-
-      if (!target) {
-        return { error: "Folder not found" };
-      }
-
-      targetFolderId = target.id;
-    }
-
+    const targetFolderId = rawTarget;
     const activeFolders = await loadFolderTree(userId, "active", tx);
+    const targetError = validateMoveTarget(
+      activeFolders,
+      folderIds,
+      targetFolderId,
+    );
+
+    if (targetError) {
+      return { error: targetError };
+    }
+
     const folderById = new Map(activeFolders.map((row) => [row.id, row]));
-    const selectedFolders = new Set(folderIds);
-
-    // A folder and one of its descendants cannot move together; the descendant
-    // would otherwise be detached from its parent.
-    for (const folderId of folderIds) {
-      if (
-        getFolderAncestors(activeFolders, folderId).some((folder) =>
-          selectedFolders.has(folder.id),
-        )
-      ) {
-        return {
-          error: "Cannot move a folder and its subfolder together.",
-        };
-      }
-    }
-
-    if (targetFolderId) {
-      if (
-        getFolderPath(activeFolders, targetFolderId).some((folder) =>
-          selectedFolders.has(folder.id),
-        )
-      ) {
-        return {
-          error: "Cannot move a folder into itself or its subfolder.",
-        };
-      }
-    }
-
     const activeFileTargets = fileIds.length
       ? await tx
           .select({ id: file.id, folderId: file.folderId })

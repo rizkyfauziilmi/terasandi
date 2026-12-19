@@ -25,11 +25,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import {
-  collectFolderSubtreeIds,
-  flattenFolderTree,
-  type FolderRecord,
-} from "@/lib/files/folder";
+import { type FolderRecord } from "@/lib/files/folder";
+import { getMoveDestinations } from "@/lib/files/move-destination";
 import { FILE_TOAST_ID } from "@/lib/files/record";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
 
@@ -73,31 +70,17 @@ export function MoveItemDialog({
       ...createdFolders.filter((folder) => !knownIds.has(folder.id)),
     ];
   }, [folders, createdFolders]);
-  const excludedIds = useMemo(
+  const { options, rootSelectable, defaultTarget, hasDestinations } = useMemo(
     () =>
-      collectFolderSubtreeIds(
+      getMoveDestinations(
         availableFolders,
         targets
           .filter((target) => target.kind === "folder")
           .map((target) => target.id),
+        currentFolderId,
       ),
-    [availableFolders, targets],
+    [availableFolders, targets, currentFolderId],
   );
-  const options = useMemo(
-    () =>
-      flattenFolderTree(availableFolders, {
-        excludedIds,
-        omittedIds: currentFolderId ? new Set([currentFolderId]) : undefined,
-      }).map(({ folder, depth }) => ({
-        id: folder.id,
-        name: folder.name,
-        depth,
-      })),
-    [availableFolders, excludedIds, currentFolderId],
-  );
-  const rootSelectable = currentFolderId !== null;
-  const hasDestinations = rootSelectable || options.length > 0;
-  const defaultTarget = rootSelectable ? "root" : (options[0]?.id ?? "");
   const form = useForm<MoveItemValues>({
     resolver: zodResolver(moveItemSchema),
     mode: "onChange",
@@ -108,12 +91,7 @@ export function MoveItemDialog({
     name: "targetFolderId",
   });
   const labelById = new Map(options.map((option) => [option.id, option.name]));
-  const newFolderParentId =
-    selectedTarget === ""
-      ? currentFolderId
-      : selectedTarget === "root"
-        ? null
-        : selectedTarget;
+  const newFolderParentId = selectedTarget;
   const newFolderParentName = newFolderParentId
     ? (availableFolders.find((folder) => folder.id === newFolderParentId)
         ?.name ?? null)
@@ -164,9 +142,7 @@ export function MoveItemDialog({
         <form
           className="flex flex-col gap-4"
           onSubmit={form.handleSubmit((values) =>
-            onConfirm(
-              values.targetFolderId === "root" ? null : values.targetFolderId,
-            ),
+            onConfirm(values.targetFolderId),
           )}
         >
           <DialogHeader>
@@ -184,9 +160,11 @@ export function MoveItemDialog({
               <Field data-invalid={fieldState.invalid}>
                 <FieldLabel htmlFor="move-target">Destination</FieldLabel>
                 <Select
-                  value={field.value}
+                  value={field.value ?? "root"}
                   onValueChange={(value) => {
-                    if (value) field.onChange(value);
+                    if (value) {
+                      field.onChange(value === "root" ? null : value);
+                    }
                   }}
                   disabled={pending || !hasDestinations}
                 >

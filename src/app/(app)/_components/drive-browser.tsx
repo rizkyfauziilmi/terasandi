@@ -67,11 +67,11 @@ import {
   trashFolders,
 } from "@/app/(app)/actions";
 import {
-  collectFolderSubtreeIds,
   type FolderCrumb,
   type FolderRecord,
   type FolderWithCount,
 } from "@/lib/files/folder";
+import { canMoveToFolder } from "@/lib/files/move-destination";
 import { FILE_TOAST_ID, type FileRecord } from "@/lib/files/record";
 import {
   readUploadEntriesFromDataTransfer,
@@ -366,14 +366,15 @@ export function DriveBrowser({
     const targets = draggedItemsRef.current;
 
     if (!targets?.length) return false;
-    if (targetFolderId === null) return currentFolder !== null;
-    if (targetFolderId === currentFolder?.id) return false;
 
-    const folderIds = targets
-      .filter((item) => item.kind === "folder")
-      .map((item) => item.record.id);
-
-    return !collectFolderSubtreeIds(allFolders, folderIds).has(targetFolderId);
+    return canMoveToFolder(
+      allFolders,
+      targets
+        .filter((item) => item.kind === "folder")
+        .map((item) => item.record.id),
+      targetFolderId,
+      currentFolder?.id ?? null,
+    );
   }
 
   function dragHasFiles(event: DragEvent<HTMLElement>) {
