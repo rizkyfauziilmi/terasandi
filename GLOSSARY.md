@@ -24,3 +24,10 @@ A trashed file or folder together with everything moved to trash with it,
 keyed by `trashRootId`. The trash-unit module owns root visibility predicates,
 folder-subtree expansion, restore/detach rules, and permanent purge. Actions
 authorize and revalidate; the trash UI only renders and reconciles results.
+
+## Upload session
+
+One upload run from queued files to saved files. The upload-session module owns
+folder-path keys and dedupe, status transitions, and orchestration through
+injected server actions and storage posting. The dialog renders session state,
+and the upload actions return results keyed by request key or upload id.

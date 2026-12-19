@@ -18,6 +18,11 @@ import {
 } from "@/lib/files/folder";
 import { validateMoveTarget } from "@/lib/files/move-destination";
 import * as trashUnit from "@/lib/files/trash-unit";
+import {
+  uploadFolderPathKey,
+  type UploadCompleteResult,
+  type UploadCreateResult,
+} from "@/lib/files/upload-session";
 import { fileRecordColumns, getFileById } from "@/lib/queries/file";
 import {
   folderRecordColumns,
@@ -180,59 +185,60 @@ async function cleanupFailedUploads(
   );
 }
 
-type UploadCreateResult = {
-  error?: string;
-  id?: string;
-  name?: string;
-  url?: string;
-  fields?: Record<string, string>;
-};
+function uploadRequestKey(input: unknown, index: number) {
+  const key = (input as { requestKey?: unknown } | null)?.requestKey;
+
+  return typeof key === "string" && key ? key : `index:${index}`;
+}
 
 // Step 1 of uploads: lock the quota budget once, reserve all declared sizes
 // that fit, then hand the browser presigned POSTs whose policy cannot exceed
-// each size. Results follow the input order.
+// each size. Results are keyed by the caller's request key.
 export async function createUploads(
-  inputs: { name: string; size: number }[],
+  inputs: { requestKey: string; name: string; size: number }[],
   folderId: string | null = null,
-): Promise<{ error?: string; results: UploadCreateResult[] }> {
+): Promise<{ error?: string; results: Record<string, UploadCreateResult> }> {
   const userId = await currentUserId();
   const list = Array.isArray(inputs) ? inputs : [];
+  const keyed = list.map((input, index) => ({
+    input,
+    key: uploadRequestKey(input, index),
+  }));
+  const failure = (message: string) => ({
+    error: message,
+    results: Object.fromEntries(
+      keyed.map(({ key }) => [key, { error: message }]),
+    ),
+  });
 
   if (!userId) {
-    return {
-      error: "Unauthorized",
-      results: list.map(() => ({ error: "Unauthorized" })),
-    };
+    return failure("Unauthorized");
   }
 
-  if (!list.length) {
-    return { results: [] };
+  if (!keyed.length) {
+    return { results: {} };
   }
 
   if (folderId !== null) {
     if (typeof folderId !== "string" || !UUID_PATTERN.test(folderId)) {
-      return {
-        error: "Folder not found",
-        results: list.map(() => ({ error: "Folder not found" })),
-      };
+      return failure("Folder not found");
     }
 
     const targetFolder = await getActiveFolder(folderId, userId);
 
     if (!targetFolder) {
-      return {
-        error: "Folder not found",
-        results: list.map(() => ({ error: "Folder not found" })),
-      };
+      return failure("Folder not found");
     }
   }
 
-  const results: UploadCreateResult[] = list.map(() => ({}));
+  const results: Record<string, UploadCreateResult> = Object.fromEntries(
+    keyed.map(({ key }) => [key, {}]),
+  );
   const { maxUploadSizeBytes, storageCapacityBytes } =
     await getStoredAppSettings();
 
   type Candidate = {
-    index: number;
+    requestKey: string;
     id: string;
     name: string;
     storageKey: string;
@@ -240,35 +246,35 @@ export async function createUploads(
   };
   const candidates: Candidate[] = [];
 
-  list.forEach((input, index) => {
+  for (const { input, key } of keyed) {
     if (
       !input ||
       typeof input.name !== "string" ||
       !Number.isSafeInteger(input.size) ||
       input.size < 1
     ) {
-      results[index] = { error: "No file provided" };
-      return;
+      results[key] = { error: "No file provided" };
+      continue;
     }
 
     if (input.size > maxUploadSizeBytes) {
-      results[index] = {
+      results[key] = {
         error: `File is larger than ${formatBytes(maxUploadSizeBytes)}`,
       };
-      return;
+      continue;
     }
 
     const id = crypto.randomUUID();
     const name = sanitizeFileName(input.name);
 
     candidates.push({
-      index,
+      requestKey: key,
       id,
       name,
       storageKey: storageKeyFor(userId, id, name),
       size: input.size,
     });
-  });
+  }
 
   if (!candidates.length) {
     return { results };
@@ -345,14 +351,14 @@ export async function createUploads(
 
     for (const candidate of candidates) {
       if (candidate.size > availableUser) {
-        results[candidate.index] = {
+        results[candidate.requestKey] = {
           error: `Storage quota exceeded. ${formatBytes(availableUser)} available.`,
         };
         continue;
       }
 
       if (candidate.size > availableServer) {
-        results[candidate.index] = { error: "Server storage is full." };
+        results[candidate.requestKey] = { error: "Server storage is full." };
         continue;
       }
 
@@ -386,7 +392,7 @@ export async function createUploads(
 
   if (reserved.error) {
     for (const candidate of candidates) {
-      results[candidate.index] = { error: reserved.error };
+      results[candidate.requestKey] = { error: reserved.error };
     }
     return { results };
   }
@@ -408,7 +414,7 @@ export async function createUploads(
 
   for (const entry of signed) {
     if (entry.url && entry.fields) {
-      results[entry.candidate.index] = {
+      results[entry.candidate.requestKey] = {
         id: entry.candidate.id,
         name: entry.candidate.name,
         url: entry.url,
@@ -416,7 +422,9 @@ export async function createUploads(
       };
     } else {
       failedIds.push(entry.candidate.id);
-      results[entry.candidate.index] = { error: "Could not start upload." };
+      results[entry.candidate.requestKey] = {
+        error: "Could not start upload.",
+      };
     }
   }
 
@@ -448,57 +456,53 @@ export async function cancelUploads(
 // Step 2: the objects exist, so verify them and record metadata in one batch.
 // Types come from the bytes, never from the browser: known formats use
 // file-type, unknown ones fall back to text/plain or application/octet-stream.
-// Results follow the input order.
+// Results are keyed by upload id.
 export async function completeUploads(
   inputs: { id: string; name: string }[],
   folderId: string | null = null,
-): Promise<{ error?: string; results: { id: string; error?: string }[] }> {
+): Promise<{
+  error?: string;
+  results: Record<string, UploadCompleteResult>;
+}> {
   const userId = await currentUserId();
   const list = Array.isArray(inputs) ? inputs : [];
-  const results: { id: string; error?: string }[] = list.map((input) => ({
-    id: input?.id ?? "",
+  const items = list.map((input) => ({
+    id: typeof input?.id === "string" ? input.id : "",
+    name: typeof input?.name === "string" ? input.name : "",
   }));
+  const results: Record<string, UploadCompleteResult> = {};
 
-  if (!userId) {
-    return {
-      error: "Unauthorized",
-      results: results.map((result) => ({
-        ...result,
-        error: "Unauthorized",
-      })),
-    };
+  for (const item of items) {
+    results[item.id] ??= { id: item.id };
   }
 
-  if (!list.length) {
+  if (!userId) {
+    for (const item of items) {
+      results[item.id].error = "Unauthorized";
+    }
+    return { error: "Unauthorized", results };
+  }
+
+  if (!items.length) {
     return { results };
   }
 
-  const firstIndexOf = new Map<string, number>();
-  const duplicateOf = new Map<number, number>();
-  const unique: { id: string; name: string; index: number }[] = [];
+  const seenIds = new Set<string>();
+  const unique: { id: string; name: string }[] = [];
 
-  list.forEach((input, index) => {
-    const id = typeof input?.id === "string" ? input.id : "";
-
-    if (!FILE_ID.test(id)) {
-      results[index].error = "Upload not found";
-      return;
+  for (const item of items) {
+    if (!FILE_ID.test(item.id)) {
+      results[item.id].error = "Upload not found";
+      continue;
     }
 
-    const firstIndex = firstIndexOf.get(id);
-
-    if (firstIndex !== undefined) {
-      duplicateOf.set(index, firstIndex);
-      return;
+    if (seenIds.has(item.id)) {
+      continue;
     }
 
-    firstIndexOf.set(id, index);
-    unique.push({
-      id,
-      name: typeof input?.name === "string" ? input.name : "",
-      index,
-    });
-  });
+    seenIds.add(item.id);
+    unique.push(item);
+  }
 
   const existingRows = unique.length
     ? await db
@@ -518,35 +522,14 @@ export async function completeUploads(
   const pending = unique.filter((entry) => !existingIds.has(entry.id));
 
   if (folderId !== null) {
-    if (typeof folderId !== "string" || !UUID_PATTERN.test(folderId)) {
-      for (const entry of unique) {
-        results[entry.index].error = "Folder not found";
-      }
-      for (const [duplicateIndex, firstIndex] of duplicateOf) {
-        results[duplicateIndex] = { ...results[firstIndex] };
-      }
-      await cleanupFailedUploads(
-        userId,
-        pending.map((entry) => ({
-          id: entry.id,
-          storageKey: storageKeyFor(
-            userId,
-            entry.id,
-            sanitizeFileName(entry.name),
-          ),
-        })),
-      );
-      return { error: "Folder not found", results };
-    }
-
-    const targetFolder = await getActiveFolder(folderId, userId);
+    const targetFolder =
+      typeof folderId === "string" && UUID_PATTERN.test(folderId)
+        ? await getActiveFolder(folderId, userId)
+        : null;
 
     if (!targetFolder) {
       for (const entry of unique) {
-        results[entry.index].error = "Folder not found";
-      }
-      for (const [duplicateIndex, firstIndex] of duplicateOf) {
-        results[duplicateIndex] = { ...results[firstIndex] };
+        results[entry.id].error = "Folder not found";
       }
       await cleanupFailedUploads(
         userId,
@@ -572,7 +555,6 @@ export async function completeUploads(
 
   type ReadyUpload = {
     id: string;
-    index: number;
     name: string;
     storageKey: string;
     size: number;
@@ -590,13 +572,13 @@ export async function completeUploads(
       const size = await objectSize(storageKey);
 
       if (size === null || size < 1) {
-        results[entry.index].error = "Upload not found";
+        results[entry.id].error = "Upload not found";
         reservationOnlyIds.push(entry.id);
         return;
       }
 
       if (size > maxUploadSizeBytes) {
-        results[entry.index].error =
+        results[entry.id].error =
           `File is larger than ${formatBytes(maxUploadSizeBytes)}`;
         cleanupItems.push({ id: entry.id, storageKey });
         return;
@@ -614,7 +596,6 @@ export async function completeUploads(
 
       ready.push({
         id: entry.id,
-        index: entry.index,
         name,
         storageKey,
         size,
@@ -732,7 +713,7 @@ export async function completeUploads(
       });
 
       for (const item of outcome.failed) {
-        results[item.upload.index].error = item.error;
+        results[item.upload.id].error = item.error;
         cleanupItems.push({
           id: item.upload.id,
           storageKey: item.upload.storageKey,
@@ -740,7 +721,7 @@ export async function completeUploads(
       }
 
       for (const upload of outcome.conflicted) {
-        results[upload.index].error = "Could not save upload.";
+        results[upload.id].error = "Could not save upload.";
         cleanupItems.push({ id: upload.id, storageKey: upload.storageKey });
       }
 
@@ -749,7 +730,7 @@ export async function completeUploads(
       // The bytes are already in storage; remove them so a failed upload does
       // not leave an object nobody can see or delete.
       for (const upload of ready) {
-        results[upload.index].error = "Could not save upload.";
+        results[upload.id].error = "Could not save upload.";
         cleanupItems.push({ id: upload.id, storageKey: upload.storageKey });
       }
     }
@@ -762,10 +743,6 @@ export async function completeUploads(
     revalidatePath("/");
     revalidatePath("/recent");
     revalidatePath("/", "layout");
-  }
-
-  for (const [duplicateIndex, firstIndex] of duplicateOf) {
-    results[duplicateIndex] = { ...results[firstIndex] };
   }
 
   return { results };
@@ -861,7 +838,7 @@ const MAX_UPLOAD_FOLDER_DEPTH = 64;
 export async function ensureUploadFolders(
   destinationId: string | null,
   paths: string[][],
-): Promise<{ error?: string; folderIds?: string[] }> {
+): Promise<{ error?: string; folderIds?: Record<string, string> }> {
   const userId = await currentUserId();
 
   if (!userId) {
@@ -871,7 +848,7 @@ export async function ensureUploadFolders(
   const list = Array.isArray(paths) ? paths : [];
 
   if (!list.length) {
-    return { folderIds: [] };
+    return { folderIds: {} };
   }
 
   if (list.length > MAX_UPLOAD_FOLDER_PATHS) {
@@ -942,16 +919,14 @@ export async function ensureUploadFolders(
     }
 
     const memo = new Map<string, string>();
-    const folderIds: string[] = [];
+    const folderIds: Record<string, string> = {};
 
     for (const segments of normalizedPaths) {
-      const memoKey = segments
-        .map((segment) => segment.toLowerCase())
-        .join("\u0000");
-      const cached = memo.get(memoKey);
+      const pathKey = uploadFolderPathKey(segments);
+      const cached = memo.get(pathKey);
 
       if (cached) {
-        folderIds.push(cached);
+        folderIds[pathKey] = cached;
         continue;
       }
 
@@ -981,8 +956,8 @@ export async function ensureUploadFolders(
 
       const resolvedId = parentId as string;
 
-      memo.set(memoKey, resolvedId);
-      folderIds.push(resolvedId);
+      memo.set(pathKey, resolvedId);
+      folderIds[pathKey] = resolvedId;
     }
 
     return { folderIds, created };

@@ -10,7 +10,6 @@ import {
   UploadIcon,
   XIcon,
 } from "lucide-react";
-import pMap from "p-map";
 import { useEffect, useRef, useState } from "react";
 import { mutate } from "swr";
 
@@ -52,6 +51,14 @@ import {
 import { formatBytes } from "@/lib/files/record";
 import { postToStorage } from "@/lib/files/upload-client";
 import {
+  isUploadable,
+  queueUploadItems,
+  runUploadSession,
+  updateUploadItem,
+  uploadItemLabel,
+  type UploadItem,
+} from "@/lib/files/upload-session";
+import {
   uploadEntryFromFile,
   type UploadEntry,
 } from "@/lib/files/upload-entries";
@@ -59,23 +66,6 @@ import { notifyError, notifySuccess } from "@/lib/ui/notify";
 
 import { useFileDrop } from "./use-file-drop";
 import { Input } from "@/components/ui/input";
-
-type UploadStatus =
-  "idle" | "queued" | "uploading" | "done" | "error" | "rejected";
-
-type PendingFile = {
-  id: string;
-  file: File;
-  directory: string[];
-  status: UploadStatus;
-  progress: number;
-  loadedBytes: number;
-  error?: string;
-};
-
-function pendingLabel(item: Pick<PendingFile, "file" | "directory">) {
-  return [...item.directory, item.file.name].join("/");
-}
 
 // React key only. crypto.randomUUID is unavailable over plain HTTP on a LAN IP,
 // so a session counter is enough.
@@ -92,10 +82,10 @@ type UploadDialogProps = {
   initialFiles?: UploadEntry[];
 };
 
-function toPendingFiles(
+function toUploadItems(
   entries: UploadEntry[],
   maxFileSizeBytes: number,
-): PendingFile[] {
+): UploadItem[] {
   return entries.map(({ file, directory }) =>
     file.size < 1
       ? {
@@ -128,22 +118,7 @@ function toPendingFiles(
   );
 }
 
-// Bytes go straight to storage with the presigned POST; the app server only
-// signs the URLs and records metadata afterwards.
-type AcceptedUpload = {
-  target: PendingFile;
-  id: string;
-  name: string;
-  url: string;
-  fields: Record<string, string>;
-  folderId: string | null;
-};
-
 const UPLOAD_TOAST_ID = "upload-dialog";
-
-function isUploadable(item: PendingFile) {
-  return item.status === "idle" || item.status === "error";
-}
 
 function EmptySelection({ folderName }: { folderName: string | null }) {
   return (
@@ -162,25 +137,25 @@ function EmptySelection({ folderName }: { folderName: string | null }) {
   );
 }
 
-type PendingFileRowProps = {
-  item: PendingFile;
+type UploadItemRowProps = {
+  item: UploadItem;
   isUploading: boolean;
   onRemove: (id: string) => void;
   onRetry: (id: string) => void;
 };
 
-function PendingFileRow({
+function UploadItemRow({
   item,
   isUploading,
   onRemove,
   onRetry,
-}: PendingFileRowProps) {
+}: UploadItemRowProps) {
   const isActive = item.status === "uploading";
   const isComplete = isActive && item.progress >= 100;
   const isDone = item.status === "done";
   const isFailed = item.status === "error" || item.status === "rejected";
   const showCheck = isDone || isComplete;
-  const label = pendingLabel(item);
+  const label = uploadItemLabel(item);
 
   return (
     <Attachment
@@ -241,21 +216,21 @@ function PendingFileRow({
   );
 }
 
-type PendingFileListProps = {
-  pending: PendingFile[];
+type UploadItemListProps = {
+  pending: UploadItem[];
   isUploading: boolean;
   folderName: string | null;
   onRemove: (id: string) => void;
   onRetry: (id: string) => void;
 };
 
-function PendingFileList({
+function UploadItemList({
   pending,
   isUploading,
   folderName,
   onRemove,
   onRetry,
-}: PendingFileListProps) {
+}: UploadItemListProps) {
   if (pending.length === 0) {
     return <EmptySelection folderName={folderName} />;
   }
@@ -263,7 +238,7 @@ function PendingFileList({
   return (
     <AttachmentGroup className="max-h-64 flex-wrap overflow-x-hidden overflow-y-auto">
       {pending.map((item) => (
-        <PendingFileRow
+        <UploadItemRow
           key={item.id}
           item={item}
           isUploading={isUploading}
@@ -318,7 +293,7 @@ export function UploadDialog({
   folderName,
   initialFiles,
 }: UploadDialogProps) {
-  const [pending, setPending] = useState<PendingFile[]>([]);
+  const [pending, setPending] = useState<UploadItem[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const seededRef = useRef<UploadEntry[] | null>(null);
@@ -335,7 +310,7 @@ export function UploadDialog({
     if (isUploading) return;
     setPending((current) => [
       ...current,
-      ...toPendingFiles(entries, maxFileSizeBytes),
+      ...toUploadItems(entries, maxFileSizeBytes),
     ]);
   });
 
@@ -347,7 +322,7 @@ export function UploadDialog({
     seededRef.current = initialFiles;
     setPending((current) => [
       ...current,
-      ...toPendingFiles(initialFiles, maxFileSizeBytes),
+      ...toUploadItems(initialFiles, maxFileSizeBytes),
     ]);
   }, [open, initialFiles, maxFileSizeBytes]);
 
@@ -362,7 +337,7 @@ export function UploadDialog({
 
     setPending((current) => [
       ...current,
-      ...toPendingFiles(entries, maxFileSizeBytes),
+      ...toUploadItems(entries, maxFileSizeBytes),
     ]);
   }
 
@@ -387,265 +362,20 @@ export function UploadDialog({
       (entry) => !targetIds.has(entry.id) && isUploadable(entry),
     );
 
-    setPending((current) =>
-      current.map((entry) =>
-        targetIds.has(entry.id)
-          ? {
-              ...entry,
-              status: "queued",
-              progress: 0,
-              loadedBytes: 0,
-              error: undefined,
-            }
-          : entry,
-      ),
-    );
+    setPending((current) => queueUploadItems(current, targetIds));
 
-    function updateEntry(
-      id: string,
-      patch: Partial<
-        Pick<PendingFile, "status" | "progress" | "loadedBytes" | "error">
-      >,
-    ) {
-      setPending((current) =>
-        current.map((entry) =>
-          entry.id === id ? { ...entry, ...patch } : entry,
-        ),
-      );
-    }
-
-    let uploaded = 0;
-    const folderPathKeys = new Map<string, number>();
-    const folderPaths: string[][] = [];
-
-    for (const target of targets) {
-      if (!target.directory.length) continue;
-
-      const key = JSON.stringify(target.directory);
-
-      if (!folderPathKeys.has(key)) {
-        folderPathKeys.set(key, folderPaths.length);
-        folderPaths.push(target.directory);
-      }
-    }
-
-    const folderIdsByKey = new Map<string, string>();
-
-    if (folderPaths.length) {
-      try {
-        const ensured = await ensureUploadFolders(folderId, folderPaths);
-
-        if (ensured.error || !ensured.folderIds) {
-          throw new Error(ensured.error ?? "Could not create upload folders.");
-        }
-
-        folderPaths.forEach((path, index) => {
-          const id = ensured.folderIds?.[index];
-
-          if (id) {
-            folderIdsByKey.set(JSON.stringify(path), id);
-          }
-        });
-      } catch (error) {
-        const message =
-          error instanceof Error
-            ? error.message
-            : "Could not create upload folders.";
-
-        for (const target of targets) {
-          updateEntry(target.id, {
-            status: "error",
-            progress: 0,
-            loadedBytes: 0,
-            error: `${pendingLabel(target)}: ${message}`,
-          });
-        }
-
-        notifyError("No files were uploaded.", UPLOAD_TOAST_ID);
-        return;
-      }
-    }
-
-    const groups = new Map<string | null, PendingFile[]>();
-
-    for (const target of targets) {
-      const targetFolderId = target.directory.length
-        ? folderIdsByKey.get(JSON.stringify(target.directory))
-        : folderId;
-
-      if (targetFolderId === undefined) {
-        updateEntry(target.id, {
-          status: "error",
-          progress: 0,
-          loadedBytes: 0,
-          error: `${pendingLabel(target)}: Could not create upload folders.`,
-        });
-        continue;
-      }
-
-      const group = groups.get(targetFolderId) ?? [];
-      group.push(target);
-      groups.set(targetFolderId, group);
-    }
-
-    const accepted: AcceptedUpload[] = [];
-
-    for (const [targetFolderId, groupTargets] of groups) {
-      let created: Awaited<ReturnType<typeof createUploads>>;
-
-      try {
-        created = await createUploads(
-          groupTargets.map((target) => ({
-            name: target.file.name,
-            size: target.file.size,
-          })),
-          targetFolderId,
-        );
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : "Could not start upload.";
-
-        for (const target of groupTargets) {
-          updateEntry(target.id, {
-            status: "error",
-            progress: 0,
-            loadedBytes: 0,
-            error: `${pendingLabel(target)}: ${message}`,
-          });
-        }
-
-        continue;
-      }
-
-      groupTargets.forEach((target, index) => {
-        const result = created.results?.[index];
-
-        if (
-          !result ||
-          result.error ||
-          !result.id ||
-          !result.url ||
-          !result.fields
-        ) {
-          updateEntry(target.id, {
-            status: "error",
-            progress: 0,
-            loadedBytes: 0,
-            error: `${pendingLabel(target)}: ${
-              result?.error ?? created.error ?? "Could not start upload."
-            }`,
-          });
-          return;
-        }
-
-        accepted.push({
-          target,
-          id: result.id,
-          name: result.name ?? target.file.name,
-          url: result.url,
-          fields: result.fields,
-          folderId: targetFolderId,
-        });
-      });
-    }
-
-    const posted = await pMap(
-      accepted,
-      async (item) => {
-        updateEntry(item.target.id, {
-          status: "uploading",
-          progress: 0,
-          loadedBytes: 0,
-        });
-
-        const postError = await postToStorage(
-          item.url,
-          item.fields,
-          item.target.file,
-          (progress, loadedBytes) =>
-            updateEntry(item.target.id, { progress, loadedBytes }),
-        ).catch(() => `Could not upload ${pendingLabel(item.target)}.`);
-
-        return { item, postError };
-      },
-      { concurrency: uploadConcurrency },
-    );
-
-    const failedPostIds: string[] = [];
-    const toComplete: AcceptedUpload[] = [];
-
-    for (const entry of posted) {
-      if (entry.postError) {
-        failedPostIds.push(entry.item.id);
-        updateEntry(entry.item.target.id, {
-          status: "error",
-          progress: 0,
-          loadedBytes: 0,
-          error: entry.postError,
-        });
-      } else {
-        toComplete.push(entry.item);
-      }
-    }
-
-    if (failedPostIds.length) {
-      await cancelUploads(failedPostIds).catch(() => {});
-    }
-
-    if (toComplete.length) {
-      const completeGroups = new Map<string | null, AcceptedUpload[]>();
-
-      for (const item of toComplete) {
-        const group = completeGroups.get(item.folderId) ?? [];
-        group.push(item);
-        completeGroups.set(item.folderId, group);
-      }
-
-      for (const [targetFolderId, group] of completeGroups) {
-        try {
-          const completed = await completeUploads(
-            group.map((item) => ({ id: item.id, name: item.name })),
-            targetFolderId,
-          );
-
-          group.forEach((item, index) => {
-            const result = completed.results?.[index];
-
-            if (!result || result.error) {
-              updateEntry(item.target.id, {
-                status: "error",
-                progress: 0,
-                loadedBytes: 0,
-                error: `${pendingLabel(item.target)}: ${
-                  result?.error ?? "Could not save upload."
-                }`,
-              });
-              return;
-            }
-
-            uploaded += 1;
-            updateEntry(item.target.id, {
-              status: "done",
-              progress: 100,
-              loadedBytes: item.target.file.size,
-              error: undefined,
-            });
-          });
-        } catch (error) {
-          const message =
-            error instanceof Error ? error.message : "Could not save upload.";
-
-          for (const item of group) {
-            updateEntry(item.target.id, {
-              status: "error",
-              progress: 0,
-              loadedBytes: 0,
-              error: `${pendingLabel(item.target)}: ${message}`,
-            });
-          }
-        }
-      }
-    }
+    const { uploaded } = await runUploadSession({
+      targets,
+      folderId,
+      uploadConcurrency,
+      onUpdate: (id, patch) =>
+        setPending((current) => updateUploadItem(current, id, patch)),
+      ensureUploadFolders,
+      createUploads,
+      completeUploads,
+      cancelUploads,
+      postToStorage,
+    });
 
     if (uploaded > 0) {
       void mutate("admin/storage", undefined, { revalidate: true });
@@ -717,7 +447,7 @@ export function UploadDialog({
           }}
         />
 
-        <PendingFileList
+        <UploadItemList
           pending={pending}
           isUploading={isUploading}
           folderName={folderName}
