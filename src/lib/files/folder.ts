@@ -51,13 +51,6 @@ export type FolderCrumb = {
   name: string;
 };
 
-export type FolderArchiveFolder = {
-  id: string;
-  name: string;
-  parentId: string | null;
-  updatedAt: Date;
-};
-
 export type FolderArchiveFile = {
   id: string;
   folderId: string;

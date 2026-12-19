@@ -18,7 +18,6 @@ import {
   serializeFolder,
   UUID_PATTERN,
   type FolderArchiveFile,
-  type FolderArchiveFolder,
   type FolderCrumb,
   type FolderRecord,
   type FolderWithCount,
@@ -100,8 +99,8 @@ export async function getFolderArchiveData(
   userId: string,
   folderId: string,
 ): Promise<{
-  root: FolderArchiveFolder;
-  folders: FolderArchiveFolder[];
+  root: FolderRecord;
+  folders: FolderRecord[];
   files: FolderArchiveFile[];
 } | null> {
   const activeFolders = await loadFolderTree(userId, "active");
@@ -111,17 +110,8 @@ export async function getFolderArchiveData(
     return null;
   }
 
-  const subtreeIds = new Set(
-    getFolderSubtree(activeFolders, folderId).map((row) => row.id),
-  );
-  const folders = activeFolders
-    .filter((row) => subtreeIds.has(row.id))
-    .map((row) => ({
-      id: row.id,
-      name: row.name,
-      parentId: row.parentId,
-      updatedAt: new Date(row.updatedAt),
-    }));
+  const folders = getFolderSubtree(activeFolders, folderId);
+  const subtreeIds = new Set(folders.map((row) => row.id));
   const files = await db
     .select({
       id: file.id,
@@ -141,12 +131,7 @@ export async function getFolderArchiveData(
     .orderBy(asc(file.name));
 
   return {
-    root: {
-      id: root.id,
-      name: root.name,
-      parentId: root.parentId,
-      updatedAt: new Date(root.updatedAt),
-    },
+    root,
     folders,
     files: files.flatMap((row) =>
       row.folderId ? [{ ...row, folderId: row.folderId }] : [],
