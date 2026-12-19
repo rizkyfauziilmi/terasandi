@@ -22,6 +22,9 @@ export default defineConfig({
     globalSetup: ["tests/integration/global-setup.mjs"],
     env: { DATABASE_URL: databaseUrl.toString() },
     fileParallelism: false,
+    // Files already run one at a time against a clean database, so sharing a
+    // worker and its Postgres pool avoids paying startup cost per file.
+    isolate: false,
     testTimeout: 30_000,
     hookTimeout: 30_000,
   },
