@@ -1,5 +1,37 @@
+import { z } from "zod";
+
 export const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export const folderNameSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Name is required.")
+    .max(255, "Name must be at most 255 characters.")
+    .refine(
+      (name) =>
+        name !== "." &&
+        name !== ".." &&
+        !/[\\/]/.test(name) &&
+        !/[\u0000-\u001f\u007f]/.test(name),
+      "Name cannot contain slashes or control characters.",
+    ),
+});
+
+export type FolderNameValues = z.infer<typeof folderNameSchema>;
+
+export function validateFolderName(rawName: unknown) {
+  const parsed = folderNameSchema.shape.name.safeParse(rawName);
+
+  if (!parsed.success) {
+    return {
+      error: parsed.error.issues[0]?.message ?? "Invalid folder name.",
+    };
+  }
+
+  return { name: parsed.data };
+}
 
 export type FolderRecord = {
   id: string;

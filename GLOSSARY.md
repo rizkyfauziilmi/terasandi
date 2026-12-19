@@ -6,7 +6,9 @@ The parent/child hierarchy of a user's folders, represented as flat folder rows.
 Pure folder-tree helpers operate only on the rows they are given; visibility is
 an explicit loader scope (`active` or `all`), not a helper concern. The
 folder-tree module owns adjacency rules: parent index, subtree, ancestor chain,
-path, descendant checks, and top-most roots.
+path, descendant checks, top-most roots, and the folder-name schema/validation.
+Active-folder lookup and the folder row projection live in the folder query
+module.
 
 ## Move destination
 

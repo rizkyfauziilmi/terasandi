@@ -16,6 +16,7 @@ import {
   getFolderPath,
   getFolderSubtree,
   serializeFolder,
+  UUID_PATTERN,
   type FolderArchiveFile,
   type FolderArchiveFolder,
   type FolderCrumb,
@@ -169,10 +170,14 @@ export async function listTrashedFolders(
   return rows.map(serializeFolder);
 }
 
-export async function getFolder(
+export async function getActiveFolder(
   id: string,
   userId: string,
 ): Promise<FolderRecord | null> {
+  if (!UUID_PATTERN.test(id)) {
+    return null;
+  }
+
   const [row] = await db
     .select(folderRecordColumns)
     .from(folder)

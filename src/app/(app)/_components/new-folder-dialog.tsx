@@ -16,7 +16,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
-import { folderNameSchema, type FolderNameValues } from "./folder-schema";
+import { folderNameSchema, type FolderNameValues } from "@/lib/files/folder";
 
 type NewFolderDialogProps = {
   parentName: string | null;

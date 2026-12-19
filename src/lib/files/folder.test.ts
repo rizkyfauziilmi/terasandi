@@ -10,6 +10,7 @@ import {
   getTopMostFolderIds,
   indexFoldersByParent,
   isFolderDescendant,
+  validateFolderName,
 } from "./folder";
 
 type TestFolder = {
@@ -143,5 +144,13 @@ describe("folder tree", () => {
     expect(totals.get("a")).toBe(14);
     expect(totals.get("root")).toBe(21);
     expect(totals.get("b")).toBe(6);
+  });
+
+  it("validates folder names", () => {
+    expect(validateFolderName("  Photos  ")).toEqual({ name: "Photos" });
+    expect(validateFolderName("..")).toHaveProperty("error");
+    expect(validateFolderName("a/b")).toHaveProperty("error");
+    expect(validateFolderName("a\u0000b")).toHaveProperty("error");
+    expect(validateFolderName("x".repeat(256))).toHaveProperty("error");
   });
 });

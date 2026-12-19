@@ -16,7 +16,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
-import { folderNameSchema } from "./folder-schema";
+import { folderNameSchema } from "@/lib/files/folder";
 import { renameFileSchema } from "./rename-file-schema";
 
 type RenameItemDialogProps = {

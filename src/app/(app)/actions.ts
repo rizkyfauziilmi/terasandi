@@ -13,13 +13,17 @@ import { requireUser } from "@/lib/auth/session";
 import {
   serializeFolder,
   UUID_PATTERN,
+  validateFolderName,
   type FolderRecord,
 } from "@/lib/files/folder";
 import { validateMoveTarget } from "@/lib/files/move-destination";
 import * as trashUnit from "@/lib/files/trash-unit";
 import { fileRecordColumns, getFileById } from "@/lib/queries/file";
-import { loadFolderTree } from "@/lib/queries/folder";
-import { folderNameSchema } from "./_components/folder-schema";
+import {
+  folderRecordColumns,
+  getActiveFolder,
+  loadFolderTree,
+} from "@/lib/queries/folder";
 import {
   extensionOf,
   formatBytes,
@@ -60,38 +64,6 @@ function normalizeFileIds(ids: string[]) {
   return Array.from(
     new Set(ids.filter((id) => typeof id === "string" && FILE_ID.test(id))),
   );
-}
-
-function parseFolderName(rawName: unknown) {
-  const parsed = folderNameSchema.shape.name.safeParse(rawName);
-
-  if (!parsed.success) {
-    return {
-      error: parsed.error.issues[0]?.message ?? "Invalid folder name.",
-    };
-  }
-
-  return { name: parsed.data };
-}
-
-async function getActiveFolder(id: string, userId: string) {
-  if (!UUID_PATTERN.test(id)) {
-    return null;
-  }
-
-  const [row] = await db
-    .select({ id: folder.id, name: folder.name, parentId: folder.parentId })
-    .from(folder)
-    .where(
-      and(
-        eq(folder.id, id),
-        eq(folder.userId, userId),
-        isNull(folder.deletedAt),
-      ),
-    )
-    .limit(1);
-
-  return row ?? null;
 }
 
 // Storage infers the object's content type from the key's extension, so keep
@@ -844,7 +816,7 @@ export async function createFolder(
     return { error: "Unauthorized" };
   }
 
-  const parsed = parseFolderName(rawName);
+  const parsed = validateFolderName(rawName);
 
   if ("error" in parsed) {
     return { error: parsed.error };
@@ -874,14 +846,7 @@ export async function createFolder(
       parentId: parent,
       name: parsed.name,
     })
-    .returning({
-      id: folder.id,
-      name: folder.name,
-      parentId: folder.parentId,
-      deletedAt: folder.deletedAt,
-      createdAt: folder.createdAt,
-      updatedAt: folder.updatedAt,
-    });
+    .returning(folderRecordColumns);
 
   revalidatePath("/");
 
@@ -946,7 +911,7 @@ export async function ensureUploadFolders(
     const segments: string[] = [];
 
     for (const rawSegment of rawPath) {
-      const parsed = parseFolderName(rawSegment);
+      const parsed = validateFolderName(rawSegment);
 
       if ("error" in parsed) {
         return { error: parsed.error };
@@ -1044,7 +1009,7 @@ export async function renameFolder(
     return { error: "Folder not found" };
   }
 
-  const parsed = parseFolderName(rawName);
+  const parsed = validateFolderName(rawName);
 
   if ("error" in parsed) {
     return { error: parsed.error };
@@ -1060,14 +1025,7 @@ export async function renameFolder(
         isNull(folder.deletedAt),
       ),
     )
-    .returning({
-      id: folder.id,
-      name: folder.name,
-      parentId: folder.parentId,
-      deletedAt: folder.deletedAt,
-      createdAt: folder.createdAt,
-      updatedAt: folder.updatedAt,
-    });
+    .returning(folderRecordColumns);
 
   if (!row) {
     return { error: "Folder not found" };

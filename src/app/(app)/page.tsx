@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth/session";
 import { UUID_PATTERN } from "@/lib/files/folder";
 import { listFiles } from "@/lib/queries/file";
 import {
-  getFolder,
+  getActiveFolder,
   getFolderBreadcrumbs,
   listFolderTree,
   listFolders,
@@ -48,7 +48,9 @@ async function DriveFiles({ searchParams }: HomeProps) {
     folderId = requested;
   }
 
-  const currentFolder = folderId ? await getFolder(folderId, user.id) : null;
+  const currentFolder = folderId
+    ? await getActiveFolder(folderId, user.id)
+    : null;
 
   if (folderId && !currentFolder) {
     notFound();
