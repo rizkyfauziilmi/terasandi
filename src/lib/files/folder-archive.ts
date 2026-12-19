@@ -1,9 +1,10 @@
 import { ZipArchive } from "archiver";
 import { Readable } from "node:stream";
 
-import type {
-  FolderArchiveFile,
-  FolderArchiveFolder,
+import {
+  indexFoldersByParent,
+  type FolderArchiveFile,
+  type FolderArchiveFolder,
 } from "@/lib/files/folder";
 import { readObjectStream } from "@/lib/files/storage";
 
@@ -73,16 +74,10 @@ export function createFolderArchive({
 }: FolderArchiveInput) {
   const archive = new ZipArchive({ zlib: { level: 6 } });
   const rootPath = zipSegment(root.name);
-  const childrenByParent = new Map<string, FolderArchiveFolder[]>();
+  const childrenByParent = indexFoldersByParent(
+    folders.filter((row) => row.id !== root.id && row.parentId !== null),
+  );
   const filesByFolder = new Map<string, FolderArchiveFile[]>();
-
-  for (const row of folders) {
-    if (row.id === root.id || !row.parentId) continue;
-
-    const children = childrenByParent.get(row.parentId) ?? [];
-    children.push(row);
-    childrenByParent.set(row.parentId, children);
-  }
 
   for (const list of childrenByParent.values()) {
     list.sort((a, b) =>

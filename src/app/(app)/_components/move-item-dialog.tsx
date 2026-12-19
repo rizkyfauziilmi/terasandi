@@ -25,19 +25,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import type { FolderRecord } from "@/lib/files/folder";
+import {
+  collectFolderSubtreeIds,
+  flattenFolderTree,
+  type FolderRecord,
+} from "@/lib/files/folder";
 import { FILE_TOAST_ID } from "@/lib/files/record";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
 
-import { collectExcludedFolderIds, type DriveItemTarget } from "./drive-item";
+import type { DriveItemTarget } from "./drive-item";
 import { moveItemSchema, type MoveItemValues } from "./move-item-schema";
 import { NewFolderDialog } from "./new-folder-dialog";
-
-type FolderOption = {
-  id: string;
-  name: string;
-  depth: number;
-};
 
 type MoveItemDialogProps = {
   targets: DriveItemTarget[];
@@ -47,37 +45,6 @@ type MoveItemDialogProps = {
   onOpenChange: (open: boolean) => void;
   onConfirm: (targetFolderId: string | null) => void;
 };
-
-function buildFolderOptions(
-  folders: FolderRecord[],
-  excludedIds: Set<string>,
-  currentFolderId: string | null,
-): FolderOption[] {
-  const childrenByParent = new Map<string | null, FolderRecord[]>();
-
-  for (const folder of folders) {
-    const list = childrenByParent.get(folder.parentId) ?? [];
-    list.push(folder);
-    childrenByParent.set(folder.parentId, list);
-  }
-
-  const options: FolderOption[] = [];
-
-  function visit(parentId: string | null, depth: number) {
-    for (const folder of childrenByParent.get(parentId) ?? []) {
-      if (excludedIds.has(folder.id)) continue;
-      // The current folder is where these items already live, so it is not a
-      // destination; keep walking so its subfolders stay available.
-      if (folder.id !== currentFolderId) {
-        options.push({ id: folder.id, name: folder.name, depth });
-      }
-      visit(folder.id, depth + 1);
-    }
-  }
-
-  visit(null, 0);
-  return options;
-}
 
 function targetSummary(targets: DriveItemTarget[]) {
   if (targets.length === 1) {
@@ -108,7 +75,7 @@ export function MoveItemDialog({
   }, [folders, createdFolders]);
   const excludedIds = useMemo(
     () =>
-      collectExcludedFolderIds(
+      collectFolderSubtreeIds(
         availableFolders,
         targets
           .filter((target) => target.kind === "folder")
@@ -116,10 +83,17 @@ export function MoveItemDialog({
       ),
     [availableFolders, targets],
   );
-  const options = buildFolderOptions(
-    availableFolders,
-    excludedIds,
-    currentFolderId,
+  const options = useMemo(
+    () =>
+      flattenFolderTree(availableFolders, {
+        excludedIds,
+        omittedIds: currentFolderId ? new Set([currentFolderId]) : undefined,
+      }).map(({ folder, depth }) => ({
+        id: folder.id,
+        name: folder.name,
+        depth,
+      })),
+    [availableFolders, excludedIds, currentFolderId],
   );
   const rootSelectable = currentFolderId !== null;
   const hasDestinations = rootSelectable || options.length > 0;

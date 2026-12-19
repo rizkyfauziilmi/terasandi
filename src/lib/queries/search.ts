@@ -3,6 +3,7 @@ import { and, asc, eq, ilike, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { file, folder } from "@/db/schema";
 import {
+  getFolderPath,
   serializeFolder,
   type FolderCrumb,
   type FolderRecord,
@@ -10,7 +11,7 @@ import {
 import { serializeFile, type FileRecord } from "@/lib/files/record";
 
 import { fileRecordColumns } from "./file";
-import { folderRecordColumns } from "./folder";
+import { folderRecordColumns, loadFolderTree } from "./folder";
 
 const SEARCH_LIMIT = 50;
 const SEARCH_QUERY_MAX = 255;
@@ -70,30 +71,14 @@ export async function searchDrive(
       )
       .orderBy(asc(file.name))
       .limit(SEARCH_LIMIT),
-    db
-      .select({ id: folder.id, name: folder.name, parentId: folder.parentId })
-      .from(folder)
-      .where(and(eq(folder.userId, userId), isNull(folder.deletedAt))),
+    loadFolderTree(userId, "active"),
   ]);
-  const folderById = new Map(activeFolders.map((row) => [row.id, row]));
 
-  function pathFor(folderId: string | null) {
-    const path: FolderCrumb[] = [];
-    const seen = new Set<string>();
-    let currentId = folderId;
-
-    while (currentId && !seen.has(currentId)) {
-      seen.add(currentId);
-
-      const row = folderById.get(currentId);
-
-      if (!row) break;
-
-      path.unshift({ id: row.id, name: row.name });
-      currentId = row.parentId;
-    }
-
-    return path;
+  function pathFor(folderId: string | null): FolderCrumb[] {
+    return getFolderPath(activeFolders, folderId).map(({ id, name }) => ({
+      id,
+      name,
+    }));
   }
 
   return {

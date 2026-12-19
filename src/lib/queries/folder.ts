@@ -13,6 +13,9 @@ import {
 import { db } from "@/db";
 import { file, folder } from "@/db/schema";
 import {
+  countFolderFiles,
+  getFolderPath,
+  getFolderSubtree,
   serializeFolder,
   type FolderArchiveFile,
   type FolderArchiveFolder,
@@ -30,31 +33,34 @@ export const folderRecordColumns = {
   updatedAt: folder.updatedAt,
 };
 
+export type FolderScope = "active" | "all";
+
+type FolderQueryExecutor = Pick<typeof db, "select">;
+
+export async function loadFolderTree(
+  userId: string,
+  scope: FolderScope = "active",
+  executor: FolderQueryExecutor = db,
+): Promise<FolderRecord[]> {
+  const rows = await executor
+    .select(folderRecordColumns)
+    .from(folder)
+    .where(
+      scope === "active"
+        ? and(eq(folder.userId, userId), isNull(folder.deletedAt))
+        : eq(folder.userId, userId),
+    )
+    .orderBy(asc(folder.name));
+
+  return rows.map(serializeFolder);
+}
+
 export async function listFolders(
   userId: string,
   parentId: string | null = null,
 ): Promise<FolderWithCount[]> {
-  const rows = await db
-    .select(folderRecordColumns)
-    .from(folder)
-    .where(
-      and(
-        eq(folder.userId, userId),
-        parentId ? eq(folder.parentId, parentId) : isNull(folder.parentId),
-        isNull(folder.deletedAt),
-      ),
-    )
-    .orderBy(asc(folder.name));
-
-  if (!rows.length) {
-    return [];
-  }
-
   const [activeFolders, directCounts] = await Promise.all([
-    db
-      .select({ id: folder.id, parentId: folder.parentId })
-      .from(folder)
-      .where(and(eq(folder.userId, userId), isNull(folder.deletedAt))),
+    loadFolderTree(userId, "active"),
     db
       .select({
         folderId: file.folderId,
@@ -70,14 +76,10 @@ export async function listFolders(
       )
       .groupBy(file.folderId),
   ]);
-  const childrenByParent = new Map<string, string[]>();
+  const rows = activeFolders.filter((row) => row.parentId === parentId);
 
-  for (const row of activeFolders) {
-    if (!row.parentId) continue;
-
-    const children = childrenByParent.get(row.parentId) ?? [];
-    children.push(row.id);
-    childrenByParent.set(row.parentId, children);
+  if (!rows.length) {
+    return [];
   }
 
   const directByFolder = new Map(
@@ -85,29 +87,11 @@ export async function listFolders(
       .filter((row) => row.folderId !== null)
       .map((row) => [row.folderId as string, Number(row.count)]),
   );
-  const totals = new Map<string, number>();
-
-  function totalFiles(folderId: string, visiting: Set<string>): number {
-    const cached = totals.get(folderId);
-
-    if (cached !== undefined) return cached;
-    if (visiting.has(folderId)) return 0;
-
-    visiting.add(folderId);
-    let total = directByFolder.get(folderId) ?? 0;
-
-    for (const childId of childrenByParent.get(folderId) ?? []) {
-      total += totalFiles(childId, visiting);
-    }
-
-    visiting.delete(folderId);
-    totals.set(folderId, total);
-    return total;
-  }
+  const totals = countFolderFiles(activeFolders, directByFolder);
 
   return rows.map((row) => ({
-    ...serializeFolder(row),
-    fileCount: totalFiles(row.id, new Set()),
+    ...row,
+    fileCount: totals.get(row.id) ?? 0,
   }));
 }
 
@@ -119,60 +103,24 @@ export async function getFolderArchiveData(
   folders: FolderArchiveFolder[];
   files: FolderArchiveFile[];
 } | null> {
-  const [root] = await db
-    .select({
-      id: folder.id,
-      name: folder.name,
-      parentId: folder.parentId,
-      updatedAt: folder.updatedAt,
-    })
-    .from(folder)
-    .where(
-      and(
-        eq(folder.id, folderId),
-        eq(folder.userId, userId),
-        isNull(folder.deletedAt),
-      ),
-    )
-    .limit(1);
+  const activeFolders = await loadFolderTree(userId, "active");
+  const root = activeFolders.find((row) => row.id === folderId);
 
   if (!root) {
     return null;
   }
 
-  const allFolders = await db
-    .select({
-      id: folder.id,
-      name: folder.name,
-      parentId: folder.parentId,
-      updatedAt: folder.updatedAt,
-    })
-    .from(folder)
-    .where(and(eq(folder.userId, userId), isNull(folder.deletedAt)))
-    .orderBy(asc(folder.name));
-  const childrenByParent = new Map<string, string[]>();
-
-  for (const row of allFolders) {
-    if (!row.parentId) continue;
-
-    const children = childrenByParent.get(row.parentId) ?? [];
-    children.push(row.id);
-    childrenByParent.set(row.parentId, children);
-  }
-
-  const subtreeIds = new Set<string>();
-  const queue = [root.id];
-
-  while (queue.length) {
-    const id = queue.pop();
-
-    if (!id || subtreeIds.has(id)) continue;
-
-    subtreeIds.add(id);
-    queue.push(...(childrenByParent.get(id) ?? []));
-  }
-
-  const folders = allFolders.filter((row) => subtreeIds.has(row.id));
+  const subtreeIds = new Set(
+    getFolderSubtree(activeFolders, folderId).map((row) => row.id),
+  );
+  const folders = activeFolders
+    .filter((row) => subtreeIds.has(row.id))
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      parentId: row.parentId,
+      updatedAt: new Date(row.updatedAt),
+    }));
   const files = await db
     .select({
       id: file.id,
@@ -192,7 +140,12 @@ export async function getFolderArchiveData(
     .orderBy(asc(file.name));
 
   return {
-    root,
+    root: {
+      id: root.id,
+      name: root.name,
+      parentId: root.parentId,
+      updatedAt: new Date(root.updatedAt),
+    },
     folders,
     files: files.flatMap((row) =>
       row.folderId ? [{ ...row, folderId: row.folderId }] : [],
@@ -201,13 +154,7 @@ export async function getFolderArchiveData(
 }
 
 export async function listFolderTree(userId: string): Promise<FolderRecord[]> {
-  const rows = await db
-    .select(folderRecordColumns)
-    .from(folder)
-    .where(and(eq(folder.userId, userId), isNull(folder.deletedAt)))
-    .orderBy(asc(folder.name));
-
-  return rows.map(serializeFolder);
+  return loadFolderTree(userId, "active");
 }
 
 export async function listTrashedFolders(
@@ -251,32 +198,10 @@ export async function getFolderBreadcrumbs(
   userId: string,
   folderId: string,
 ): Promise<FolderCrumb[]> {
-  const crumbs: FolderCrumb[] = [];
-  const seen = new Set<string>();
-  let currentId: string | null = folderId;
+  const activeFolders = await loadFolderTree(userId, "active");
 
-  while (currentId && !seen.has(currentId)) {
-    seen.add(currentId);
-
-    const [row] = await db
-      .select({ id: folder.id, name: folder.name, parentId: folder.parentId })
-      .from(folder)
-      .where(
-        and(
-          eq(folder.id, currentId),
-          eq(folder.userId, userId),
-          isNull(folder.deletedAt),
-        ),
-      )
-      .limit(1);
-
-    if (!row) {
-      break;
-    }
-
-    crumbs.unshift({ id: row.id, name: row.name });
-    currentId = row.parentId;
-  }
-
-  return crumbs;
+  return getFolderPath(activeFolders, folderId).map(({ id, name }) => ({
+    id,
+    name,
+  }));
 }

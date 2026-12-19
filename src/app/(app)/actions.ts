@@ -22,11 +22,17 @@ import { db } from "@/db";
 import { file, folder, uploadReservation, user } from "@/db/schema";
 import { requireUser } from "@/lib/auth/session";
 import {
+  collectFolderSubtreeIds,
+  getFolderAncestors,
+  getFolderPath,
+  getFolderSubtree,
+  getTopMostFolderIds,
   serializeFolder,
   UUID_PATTERN,
   type FolderRecord,
 } from "@/lib/files/folder";
 import { fileRecordColumns, getFileById } from "@/lib/queries/file";
+import { loadFolderTree } from "@/lib/queries/folder";
 import { folderNameSchema } from "./_components/folder-schema";
 import {
   extensionOf,
@@ -100,30 +106,6 @@ async function getActiveFolder(id: string, userId: string) {
     .limit(1);
 
   return row ?? null;
-}
-
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-
-// All folders below and including a root, including already-trashed ones, so
-// trashing an ancestor can absorb previously trashed descendants into its unit.
-async function folderSubtreeIds(
-  tx: Transaction,
-  userId: string,
-  rootId: string,
-) {
-  const result = await tx.execute(sql`
-    with recursive subtree as (
-      select id from folder
-      where id = ${rootId} and user_id = ${userId}
-      union
-      select child.id from folder child
-      join subtree parent on child.parent_id = parent.id
-      where child.user_id = ${userId}
-    )
-    select id from subtree
-  `);
-
-  return (result.rows as { id: string }[]).map((row) => row.id);
 }
 
 // Storage infers the object's content type from the key's extension, so keep
@@ -1173,46 +1155,33 @@ export async function moveItems(input: {
       targetFolderId = target.id;
     }
 
-    const activeFolders = await tx
-      .select({ id: folder.id, parentId: folder.parentId })
-      .from(folder)
-      .where(and(eq(folder.userId, userId), isNull(folder.deletedAt)));
-    const parentById = new Map(
-      activeFolders.map((row) => [row.id, row.parentId]),
-    );
+    const activeFolders = await loadFolderTree(userId, "active", tx);
+    const folderById = new Map(activeFolders.map((row) => [row.id, row]));
     const selectedFolders = new Set(folderIds);
 
     // A folder and one of its descendants cannot move together; the descendant
     // would otherwise be detached from its parent.
     for (const folderId of folderIds) {
-      const seen = new Set<string>();
-      let parentId = parentById.get(folderId) ?? null;
-
-      while (parentId && !seen.has(parentId)) {
-        if (selectedFolders.has(parentId)) {
-          return {
-            error: "Cannot move a folder and its subfolder together.",
-          };
-        }
-
-        seen.add(parentId);
-        parentId = parentById.get(parentId) ?? null;
+      if (
+        getFolderAncestors(activeFolders, folderId).some((folder) =>
+          selectedFolders.has(folder.id),
+        )
+      ) {
+        return {
+          error: "Cannot move a folder and its subfolder together.",
+        };
       }
     }
 
     if (targetFolderId) {
-      const seen = new Set<string>();
-      let cursor: string | null = targetFolderId;
-
-      while (cursor && !seen.has(cursor)) {
-        if (selectedFolders.has(cursor)) {
-          return {
-            error: "Cannot move a folder into itself or its subfolder.",
-          };
-        }
-
-        seen.add(cursor);
-        cursor = parentById.get(cursor) ?? null;
+      if (
+        getFolderPath(activeFolders, targetFolderId).some((folder) =>
+          selectedFolders.has(folder.id),
+        )
+      ) {
+        return {
+          error: "Cannot move a folder into itself or its subfolder.",
+        };
       }
     }
 
@@ -1228,12 +1197,12 @@ export async function moveItems(input: {
             ),
           )
       : [];
-    const activeFolderIds = folderIds.filter((id) => parentById.has(id));
+    const activeFolderIds = folderIds.filter((id) => folderById.has(id));
     const filesToMove = activeFileTargets
       .filter((row) => row.folderId !== targetFolderId)
       .map((row) => row.id);
     const foldersToMove = activeFolderIds.filter(
-      (id) => parentById.get(id) !== targetFolderId,
+      (id) => folderById.get(id)?.parentId !== targetFolderId,
     );
     const existingCount = activeFileTargets.length + activeFolderIds.length;
 
@@ -1580,46 +1549,18 @@ export async function trashFolders(ids: string[]): Promise<BulkFileResult> {
 
   const result = await db.transaction(async (tx) => {
     const now = new Date();
-    const selected = await tx
-      .select({ id: folder.id })
-      .from(folder)
-      .where(
-        and(
-          eq(folder.userId, userId),
-          inArray(folder.id, folderIds),
-          isNull(folder.deletedAt),
-        ),
-      );
-    const activeFolders = await tx
-      .select({ id: folder.id, parentId: folder.parentId })
-      .from(folder)
-      .where(and(eq(folder.userId, userId), isNull(folder.deletedAt)));
-    const parentById = new Map(
-      activeFolders.map((row) => [row.id, row.parentId]),
-    );
-    const selectedIds = new Set(selected.map((row) => row.id));
+    const allFolders = await loadFolderTree(userId, "all", tx);
+    const activeFolders = allFolders.filter((row) => row.deletedAt === null);
     // If a folder and its ancestor are both selected, only the outer root is
     // processed so the whole subtree shares one trash root.
-    const roots = selected.filter((row) => {
-      const seen = new Set<string>();
-      let parentId = parentById.get(row.id) ?? null;
-
-      while (parentId && !seen.has(parentId)) {
-        if (selectedIds.has(parentId)) {
-          return false;
-        }
-
-        seen.add(parentId);
-        parentId = parentById.get(parentId) ?? null;
-      }
-
-      return true;
-    });
+    const roots = getTopMostFolderIds(activeFolders, folderIds);
     const trashedFolderIds: string[] = [];
     const trashedFileIds: string[] = [];
 
     for (const root of roots) {
-      const subtreeFolderIds = await folderSubtreeIds(tx, userId, root.id);
+      const subtreeFolderIds = getFolderSubtree(allFolders, root).map(
+        (row) => row.id,
+      );
 
       if (!subtreeFolderIds.length) {
         continue;
@@ -1643,7 +1584,7 @@ export async function trashFolders(ids: string[]): Promise<BulkFileResult> {
 
       await tx
         .update(folder)
-        .set({ deletedAt: now, trashRootId: root.id })
+        .set({ deletedAt: now, trashRootId: root })
         .where(
           and(
             eq(folder.userId, userId),
@@ -1655,7 +1596,7 @@ export async function trashFolders(ids: string[]): Promise<BulkFileResult> {
       // restoring or deleting the folder handles them as one item.
       await tx
         .update(folder)
-        .set({ trashRootId: root.id })
+        .set({ trashRootId: root })
         .where(
           and(
             eq(folder.userId, userId),
@@ -1669,7 +1610,7 @@ export async function trashFolders(ids: string[]): Promise<BulkFileResult> {
           .update(file)
           .set({
             deletedAt: now,
-            trashRootId: root.id,
+            trashRootId: root,
             shareToken: null,
             shareExpiresAt: null,
             sharePasswordHash: null,
@@ -1687,7 +1628,7 @@ export async function trashFolders(ids: string[]): Promise<BulkFileResult> {
         await tx
           .update(file)
           .set({
-            trashRootId: root.id,
+            trashRootId: root,
             shareToken: null,
             shareExpiresAt: null,
             sharePasswordHash: null,
@@ -1705,7 +1646,7 @@ export async function trashFolders(ids: string[]): Promise<BulkFileResult> {
         trashedFileIds.push(...files.map((row) => row.id));
       }
 
-      trashedFolderIds.push(root.id);
+      trashedFolderIds.push(root);
     }
 
     return { folderIds: trashedFolderIds, fileIds: trashedFileIds };
@@ -1746,27 +1687,16 @@ export async function restoreFolders(ids: string[]): Promise<BulkFileResult> {
           or(eq(folder.trashRootId, folder.id), isNull(folder.trashRootId)),
         ),
       );
+    const activeFolderIds = new Set(
+      (await loadFolderTree(userId, "active", tx)).map((row) => row.id),
+    );
     const restored: string[] = [];
 
     for (const root of roots) {
       let parentId = root.parentId;
 
-      if (parentId) {
-        const [parent] = await tx
-          .select({ id: folder.id })
-          .from(folder)
-          .where(
-            and(
-              eq(folder.id, parentId),
-              eq(folder.userId, userId),
-              isNull(folder.deletedAt),
-            ),
-          )
-          .limit(1);
-
-        if (!parent) {
-          parentId = null;
-        }
+      if (parentId && !activeFolderIds.has(parentId)) {
+        parentId = null;
       }
 
       const updated = await tx
@@ -1852,32 +1782,8 @@ export async function deleteFoldersForever(
   }
 
   const rootIds = roots.map((row) => row.id);
-  const allFolders = await db
-    .select({ id: folder.id, parentId: folder.parentId })
-    .from(folder)
-    .where(eq(folder.userId, userId));
-  const childrenByParent = new Map<string, string[]>();
-
-  for (const row of allFolders) {
-    if (!row.parentId) continue;
-    const children = childrenByParent.get(row.parentId) ?? [];
-    children.push(row.id);
-    childrenByParent.set(row.parentId, children);
-  }
-
-  const subtree = new Set<string>();
-  const queue = [...rootIds];
-
-  while (queue.length) {
-    const id = queue.pop();
-
-    if (!id || subtree.has(id)) continue;
-
-    subtree.add(id);
-    queue.push(...(childrenByParent.get(id) ?? []));
-  }
-
-  const subtreeIds = Array.from(subtree);
+  const allFolders = await loadFolderTree(userId, "all");
+  const subtreeIds = Array.from(collectFolderSubtreeIds(allFolders, rootIds));
   const files = await db
     .select({ id: file.id, storageKey: file.storageKey })
     .from(file)

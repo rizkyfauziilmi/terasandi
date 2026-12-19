@@ -66,10 +66,11 @@ import {
   trashFiles,
   trashFolders,
 } from "@/app/(app)/actions";
-import type {
-  FolderCrumb,
-  FolderRecord,
-  FolderWithCount,
+import {
+  collectFolderSubtreeIds,
+  type FolderCrumb,
+  type FolderRecord,
+  type FolderWithCount,
 } from "@/lib/files/folder";
 import { FILE_TOAST_ID, type FileRecord } from "@/lib/files/record";
 import {
@@ -83,11 +84,7 @@ import { useFileDrop } from "./use-file-drop";
 import { ShareDialog } from "./share-dialog";
 import { MoveToTrashDialog } from "./move-to-trash-dialog";
 import { createDriveFileColumns } from "./drive-columns";
-import {
-  collectExcludedFolderIds,
-  driveItemTarget,
-  type DriveItem,
-} from "./drive-item";
+import { driveItemTarget, type DriveItem } from "./drive-item";
 import { FolderBreadcrumb } from "./folder-breadcrumb";
 import { folderDroppableId, parseFolderDroppableId } from "./folder-drop";
 import { MoveItemDialog } from "./move-item-dialog";
@@ -376,7 +373,7 @@ export function DriveBrowser({
       .filter((item) => item.kind === "folder")
       .map((item) => item.record.id);
 
-    return !collectExcludedFolderIds(allFolders, folderIds).has(targetFolderId);
+    return !collectFolderSubtreeIds(allFolders, folderIds).has(targetFolderId);
   }
 
   function dragHasFiles(event: DragEvent<HTMLElement>) {
