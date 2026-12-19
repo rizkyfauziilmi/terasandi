@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { file, folder, session, user } from "@/db/schema";
+import { clearAppSettingsCache } from "@/lib/settings/app-settings";
 
 // Each test starts from an empty schema so rows from another test cannot leak
 // into assertions about scoping or trash state.
@@ -18,6 +19,7 @@ export async function resetDatabase() {
       END LOOP;
     END $$;
   `);
+  await clearAppSettingsCache();
 }
 
 export async function createUser(

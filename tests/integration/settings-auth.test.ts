@@ -1,5 +1,8 @@
+import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { db } from "@/db";
+import { appSetting } from "@/db/schema";
 import { BYTES_PER_GB } from "@/lib/files/record";
 import { getUserSessionsForAdmin } from "@/lib/queries/sessions";
 import { getRootUserId } from "@/lib/queries/user";
@@ -41,6 +44,26 @@ describe("app and user settings", () => {
       storageCapacityBytes: 0,
       defaultUserQuotaBytes: 20 * BYTES_PER_GB,
     });
+  });
+
+  it("serves app settings from the cache until they are updated", async () => {
+    const initial = {
+      maxUploadSizeBytes: BYTES_PER_GB,
+      storageCapacityBytes: 0,
+      defaultUserQuotaBytes: 10 * BYTES_PER_GB,
+    };
+    await setStoredAppSettings(initial);
+    expect(await getStoredAppSettings()).toEqual(initial);
+
+    await db
+      .update(appSetting)
+      .set({ defaultUserQuotaBytes: 99 * BYTES_PER_GB })
+      .where(eq(appSetting.id, 1));
+    expect(await getStoredAppSettings()).toEqual(initial);
+
+    const updated = { ...initial, defaultUserQuotaBytes: 5 * BYTES_PER_GB };
+    await setStoredAppSettings(updated);
+    expect(await getStoredAppSettings()).toEqual(updated);
   });
 
   it("reads and clamps each user's upload concurrency", async () => {

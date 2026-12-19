@@ -45,7 +45,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - File bytes never pass through the app: uploads use a presigned POST (size limit signed into the policy), reads use a presigned GET. `S3_ENDPOINT` must be reachable from the browser, not just the server.
 - Objects are keyed `${userId}/${fileId}.${extension}`; the extension decides the stored content type, so keep it. Database cascades do not delete S3 objects; user removal is handled by the prefix delete in the Better Auth after-hook in `src/lib/auth/server.ts`.
 - Public sign-up is disabled. Onboarding creates the first user, who becomes the root admin and cannot be demoted or removed (guards in `src/lib/auth/server.ts`). Reuse `isAdmin` and `getRootUserId` instead of re-checking roles.
-- Share-link password attempts are counted in Redis (`REDIS_URL`, key prefix `share:fail:`). Redis failing does not block the link: the hashed password is still the gate, so the limit fails open.
+- Share page views (`share:view:`) and password attempts (`share:fail:`) are rate-limited in Redis (`REDIS_URL`), and app settings are cached under `settings:app` (invalidated on update). Redis failing does not block anything: limits fail open, and settings reads fall back to Postgres.
 
 ## UI
 
