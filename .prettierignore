@@ -5,3 +5,5 @@ build
 pnpm-lock.yaml
 drizzle
 next-env.d.ts
+playwright-report
+test-results

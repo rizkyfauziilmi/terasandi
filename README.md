@@ -76,6 +76,18 @@ S3-compatible storage, and keeps account management in your hands.
 5. Open [http://localhost:3000](http://localhost:3000). With an empty database
    you land on onboarding, where you create the first admin account.
 
+## Testing
+
+```bash
+pnpm test       # unit + integration
+pnpm test:e2e   # Playwright; install the browser once with
+                # pnpm exec playwright install chromium
+```
+
+Integration and e2e create `terasandi_test` and `terasandi_e2e` from
+`DATABASE_URL` and apply migrations, so the Postgres container must be running.
+E2E builds the app and serves it on port 3100.
+
 ## Environment variables
 
 All variables live in `.env`; `.env.example` documents the full set.
@@ -99,6 +111,10 @@ All variables live in `.env`; `.env.example` documents the full set.
 | `pnpm build`                       | Production build (standalone output).                                               |
 | `pnpm start`                       | Serve the standalone build locally (`node .next/standalone/server.js`).             |
 | `pnpm check`                       | Format check, lint, and build.                                                      |
+| `pnpm test`                        | Unit and integration tests.                                                         |
+| `pnpm test:unit`                   | Vitest unit tests (no database).                                                    |
+| `pnpm test:integration`            | Vitest integration tests against a separate Postgres database.                      |
+| `pnpm test:e2e`                    | Playwright end-to-end tests against a production build.                             |
 | `pnpm lint`                        | ESLint.                                                                             |
 | `pnpm format`                      | Format with Prettier.                                                               |
 | `pnpm db:up` / `db:down`           | Start / stop the Postgres container.                                                |

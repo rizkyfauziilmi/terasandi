@@ -19,7 +19,9 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 ## Commands
 
 - Setup: `cp .env.example .env`, set `BETTER_AUTH_SECRET`, then `pnpm db:up && pnpm storage:up && pnpm redis:up && pnpm db:push`, then `pnpm dev`.
-- Verify with `pnpm check` (`format:check` -> `lint` -> `build`). There is no test suite and no separate typecheck script; `next build` is the typecheck.
+- Verify with `pnpm check` (`format:check` -> `lint` -> `build`). There is no separate typecheck script; `next build` is the typecheck.
+- Tests: `pnpm test` runs unit + integration. `pnpm test:unit` is Vitest on co-located `*.test.ts`; `pnpm test:integration` uses real Postgres; `pnpm test:e2e` runs Playwright against a production build. Integration and e2e create and migrate their own databases (`terasandi_test`, `terasandi_e2e`) from `DATABASE_URL`, so they never touch development data. Install the browser once with `pnpm exec playwright install chromium`.
+- Sync tests on every change: update affected tests in the same change—co-located `*.test.ts` for schemas/helpers, `tests/integration/*.test.ts` for queries/settings/DB behavior, and `tests/e2e/*.spec.ts` for user-visible flows. Add tests for new behavior, update existing expectations/fixtures, and run the matching `pnpm test:*` suite plus `pnpm check`.
 - `pnpm format` fixes formatting. Prettier also sorts Tailwind classes using `src/app/globals.css`.
 - `.githooks/pre-commit` runs `pnpm check` on every commit (`prepare` sets `core.hooksPath`). Expect a full build per commit.
 
