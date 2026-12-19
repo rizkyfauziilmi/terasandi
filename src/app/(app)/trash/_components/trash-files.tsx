@@ -44,7 +44,12 @@ import type { FolderRecord } from "@/lib/files/folder";
 import { FILE_TOAST_ID, type FileRecord } from "@/lib/files/record";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
 import { createTrashFileColumns } from "./trash-columns";
-import { trashRowId, type TrashItem } from "./trash-item";
+import {
+  reconcileTrashItems,
+  splitTrashItems,
+  trashRowId,
+  type TrashItem,
+} from "./trash-item";
 
 export function TrashFiles({
   folders,
@@ -157,12 +162,7 @@ export function TrashFiles({
 
     setIsBulkRestoring(true);
 
-    const fileIds = targets
-      .filter((item) => item.kind === "file")
-      .map((item) => item.record.id);
-    const folderIds = targets
-      .filter((item) => item.kind === "folder")
-      .map((item) => item.record.id);
+    const { fileIds, folderIds } = splitTrashItems(targets);
     const [fileResult, folderResult] = await Promise.all([
       fileIds.length
         ? restoreFiles(fileIds).catch(() => ({
@@ -177,11 +177,10 @@ export function TrashFiles({
           }))
         : Promise.resolve({ ids: [] }),
     ]);
-    const restoredIds = new Set([
+    const restored = reconcileTrashItems(targets, [
       ...(fileResult.ids ?? []),
       ...(folderResult.ids ?? []),
     ]);
-    const restored = targets.filter((item) => restoredIds.has(item.record.id));
     const failed = targets.length - restored.length;
 
     setIsBulkRestoring(false);
@@ -211,12 +210,7 @@ export function TrashFiles({
     if (!deleteTargets || isWorking) return;
 
     const targets = deleteTargets;
-    const fileIds = targets
-      .filter((item) => item.kind === "file")
-      .map((item) => item.record.id);
-    const folderIds = targets
-      .filter((item) => item.kind === "folder")
-      .map((item) => item.record.id);
+    const { fileIds, folderIds } = splitTrashItems(targets);
 
     setIsWorking(true);
 
@@ -234,11 +228,10 @@ export function TrashFiles({
           }))
         : Promise.resolve({ ids: [] }),
     ]);
-    const deletedIds = new Set([
+    const deleted = reconcileTrashItems(targets, [
       ...(fileResult.ids ?? []),
       ...(folderResult.ids ?? []),
     ]);
-    const deleted = targets.filter((item) => deletedIds.has(item.record.id));
     const failed = targets.length - deleted.length;
 
     setIsWorking(false);

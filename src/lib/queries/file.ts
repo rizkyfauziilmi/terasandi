@@ -3,6 +3,7 @@ import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { file } from "@/db/schema";
 import { serializeFile, type FileRecord } from "@/lib/files/record";
+import { trashedFileRootFilter } from "@/lib/files/trash-unit";
 
 // One projection, so every list row carries what FileRecord needs.
 export const fileRecordColumns = {
@@ -61,14 +62,8 @@ export async function listTrashedFiles(userId: string): Promise<FileRecord[]> {
   const rows = await db
     .select(fileRecordColumns)
     .from(file)
-    .where(
-      and(
-        eq(file.userId, userId),
-        isNotNull(file.deletedAt),
-        // Files inside a trashed folder travel with the folder entry.
-        isNull(file.trashRootId),
-      ),
-    )
+    // Files inside a trashed folder travel with the folder entry.
+    .where(trashedFileRootFilter(userId))
     .orderBy(desc(file.deletedAt));
 
   return rows.map(serializeFile);

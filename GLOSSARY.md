@@ -15,3 +15,10 @@ move-destination module owns destination options, exclusion of moved folder
 subtrees, and target legality. The current folder is omitted from options, root
 is selectable only when already inside a folder, and droppable-id sentinels stay
 inside the drag-and-drop adapter.
+
+## Trash unit
+
+A trashed file or folder together with everything moved to trash with it,
+keyed by `trashRootId`. The trash-unit module owns root visibility predicates,
+folder-subtree expansion, restore/detach rules, and permanent purge. Actions
+authorize and revalidate; the trash UI only renders and reconciles results.

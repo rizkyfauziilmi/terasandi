@@ -6,7 +6,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  or,
   sql,
 } from "drizzle-orm";
 
@@ -23,6 +22,7 @@ import {
   type FolderRecord,
   type FolderWithCount,
 } from "@/lib/files/folder";
+import { trashedFolderRootFilter } from "@/lib/files/trash-unit";
 
 export const folderRecordColumns = {
   id: folder.id,
@@ -163,13 +163,7 @@ export async function listTrashedFolders(
   const rows = await db
     .select(folderRecordColumns)
     .from(folder)
-    .where(
-      and(
-        eq(folder.userId, userId),
-        isNotNull(folder.deletedAt),
-        or(isNull(folder.trashRootId), eq(folder.trashRootId, folder.id)),
-      ),
-    )
+    .where(trashedFolderRootFilter(userId))
     .orderBy(desc(folder.deletedAt));
 
   return rows.map(serializeFolder);

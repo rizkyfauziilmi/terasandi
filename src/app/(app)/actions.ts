@@ -1,18 +1,7 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import {
-  and,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  lt,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { fileTypeFromBuffer } from "file-type";
 import { isBinaryFile } from "isbinaryfile";
 import { revalidatePath } from "next/cache";
@@ -22,14 +11,12 @@ import { db } from "@/db";
 import { file, folder, uploadReservation, user } from "@/db/schema";
 import { requireUser } from "@/lib/auth/session";
 import {
-  collectFolderSubtreeIds,
-  getFolderSubtree,
-  getTopMostFolderIds,
   serializeFolder,
   UUID_PATTERN,
   type FolderRecord,
 } from "@/lib/files/folder";
 import { validateMoveTarget } from "@/lib/files/move-destination";
+import * as trashUnit from "@/lib/files/trash-unit";
 import { fileRecordColumns, getFileById } from "@/lib/queries/file";
 import { loadFolderTree } from "@/lib/queries/folder";
 import { folderNameSchema } from "./_components/folder-schema";
@@ -1451,7 +1438,6 @@ export async function revokeShares(ids: string[]): Promise<BulkFileResult> {
 }
 
 // Soft delete: the rows and their bytes stay, but every active view hides them.
-// Share tokens are revoked so trashed files cannot be opened by old links.
 export async function trashFiles(ids: string[]): Promise<BulkFileResult> {
   const userId = await currentUserId();
 
@@ -1465,23 +1451,7 @@ export async function trashFiles(ids: string[]): Promise<BulkFileResult> {
     return { ids: [] };
   }
 
-  const rows = await db
-    .update(file)
-    .set({
-      deletedAt: new Date(),
-      shareToken: null,
-      shareExpiresAt: null,
-      sharePasswordHash: null,
-    })
-    .where(
-      and(
-        eq(file.userId, userId),
-        inArray(file.id, fileIds),
-        isNull(file.deletedAt),
-      ),
-    )
-    .returning({ id: file.id });
-  const trashedIds = rows.map((row) => row.id);
+  const trashedIds = await trashUnit.trashFiles(userId, fileIds);
 
   if (trashedIds.length) {
     revalidateFilePages(trashedIds);
@@ -1503,110 +1473,7 @@ export async function trashFolders(ids: string[]): Promise<BulkFileResult> {
     return { ids: [] };
   }
 
-  const result = await db.transaction(async (tx) => {
-    const now = new Date();
-    const allFolders = await loadFolderTree(userId, "all", tx);
-    const activeFolders = allFolders.filter((row) => row.deletedAt === null);
-    // If a folder and its ancestor are both selected, only the outer root is
-    // processed so the whole subtree shares one trash root.
-    const roots = getTopMostFolderIds(activeFolders, folderIds);
-    const trashedFolderIds: string[] = [];
-    const trashedFileIds: string[] = [];
-
-    for (const root of roots) {
-      const subtreeFolderIds = getFolderSubtree(allFolders, root).map(
-        (row) => row.id,
-      );
-
-      if (!subtreeFolderIds.length) {
-        continue;
-      }
-
-      const files = await tx
-        .select({ id: file.id, deletedAt: file.deletedAt })
-        .from(file)
-        .where(
-          and(
-            eq(file.userId, userId),
-            inArray(file.folderId, subtreeFolderIds),
-          ),
-        );
-      const activeFileIds = files
-        .filter((row) => row.deletedAt === null)
-        .map((row) => row.id);
-      const trashedFileIdsInSubtree = files
-        .filter((row) => row.deletedAt !== null)
-        .map((row) => row.id);
-
-      await tx
-        .update(folder)
-        .set({ deletedAt: now, trashRootId: root })
-        .where(
-          and(
-            eq(folder.userId, userId),
-            inArray(folder.id, subtreeFolderIds),
-            isNull(folder.deletedAt),
-          ),
-        );
-      // Previously trashed descendants join this folder's trash unit, so
-      // restoring or deleting the folder handles them as one item.
-      await tx
-        .update(folder)
-        .set({ trashRootId: root })
-        .where(
-          and(
-            eq(folder.userId, userId),
-            inArray(folder.id, subtreeFolderIds),
-            isNotNull(folder.deletedAt),
-          ),
-        );
-
-      if (activeFileIds.length) {
-        await tx
-          .update(file)
-          .set({
-            deletedAt: now,
-            trashRootId: root,
-            shareToken: null,
-            shareExpiresAt: null,
-            sharePasswordHash: null,
-          })
-          .where(
-            and(
-              eq(file.userId, userId),
-              inArray(file.id, activeFileIds),
-              isNull(file.deletedAt),
-            ),
-          );
-      }
-
-      if (trashedFileIdsInSubtree.length) {
-        await tx
-          .update(file)
-          .set({
-            trashRootId: root,
-            shareToken: null,
-            shareExpiresAt: null,
-            sharePasswordHash: null,
-          })
-          .where(
-            and(
-              eq(file.userId, userId),
-              inArray(file.id, trashedFileIdsInSubtree),
-              isNotNull(file.deletedAt),
-            ),
-          );
-      }
-
-      if (files.length) {
-        trashedFileIds.push(...files.map((row) => row.id));
-      }
-
-      trashedFolderIds.push(root);
-    }
-
-    return { folderIds: trashedFolderIds, fileIds: trashedFileIds };
-  });
+  const result = await trashUnit.trashFolders(userId, folderIds);
 
   if (result.folderIds.length) {
     revalidateFilePages(result.fileIds);
@@ -1628,76 +1495,7 @@ export async function restoreFolders(ids: string[]): Promise<BulkFileResult> {
     return { ids: [] };
   }
 
-  const restoredIds = await db.transaction(async (tx) => {
-    const roots = await tx
-      .select({
-        id: folder.id,
-        parentId: folder.parentId,
-      })
-      .from(folder)
-      .where(
-        and(
-          eq(folder.userId, userId),
-          inArray(folder.id, folderIds),
-          isNotNull(folder.deletedAt),
-          or(eq(folder.trashRootId, folder.id), isNull(folder.trashRootId)),
-        ),
-      );
-    const activeFolderIds = new Set(
-      (await loadFolderTree(userId, "active", tx)).map((row) => row.id),
-    );
-    const restored: string[] = [];
-
-    for (const root of roots) {
-      let parentId = root.parentId;
-
-      if (parentId && !activeFolderIds.has(parentId)) {
-        parentId = null;
-      }
-
-      const updated = await tx
-        .update(folder)
-        .set({ deletedAt: null, trashRootId: null, parentId })
-        .where(
-          and(
-            eq(folder.userId, userId),
-            eq(folder.id, root.id),
-            isNotNull(folder.deletedAt),
-          ),
-        )
-        .returning({ id: folder.id });
-
-      if (!updated.length) {
-        continue;
-      }
-
-      await tx
-        .update(folder)
-        .set({ deletedAt: null, trashRootId: null })
-        .where(
-          and(
-            eq(folder.userId, userId),
-            eq(folder.trashRootId, root.id),
-            ne(folder.id, root.id),
-            isNotNull(folder.deletedAt),
-          ),
-        );
-      await tx
-        .update(file)
-        .set({ deletedAt: null, trashRootId: null })
-        .where(
-          and(
-            eq(file.userId, userId),
-            eq(file.trashRootId, root.id),
-            isNotNull(file.deletedAt),
-          ),
-        );
-
-      restored.push(root.id);
-    }
-
-    return restored;
-  });
+  const restoredIds = await trashUnit.restoreFolders(userId, folderIds);
 
   if (restoredIds.length) {
     revalidateFilePages();
@@ -1721,47 +1519,11 @@ export async function deleteFoldersForever(
     return { ids: [] };
   }
 
-  const roots = await db
-    .select({ id: folder.id })
-    .from(folder)
-    .where(
-      and(
-        eq(folder.userId, userId),
-        inArray(folder.id, folderIds),
-        isNotNull(folder.deletedAt),
-        or(eq(folder.trashRootId, folder.id), isNull(folder.trashRootId)),
-      ),
-    );
+  const rootIds = await trashUnit.deleteFoldersForever(userId, folderIds);
 
-  if (!roots.length) {
+  if (!rootIds.length) {
     return { ids: [] };
   }
-
-  const rootIds = roots.map((row) => row.id);
-  const allFolders = await loadFolderTree(userId, "all");
-  const subtreeIds = Array.from(collectFolderSubtreeIds(allFolders, rootIds));
-  const files = await db
-    .select({ id: file.id, storageKey: file.storageKey })
-    .from(file)
-    .where(and(eq(file.userId, userId), inArray(file.folderId, subtreeIds)));
-
-  if (files.length) {
-    await deleteObjects(files.map((row) => row.storageKey));
-    await db.delete(file).where(
-      and(
-        eq(file.userId, userId),
-        inArray(
-          file.id,
-          files.map((row) => row.id),
-        ),
-      ),
-    );
-  }
-
-  // Folder rows cascade to descendants through parentId.
-  await db
-    .delete(folder)
-    .where(and(eq(folder.userId, userId), inArray(folder.id, rootIds)));
 
   revalidateFilePages();
   revalidatePath("/", "layout");
@@ -1782,88 +1544,7 @@ export async function restoreFiles(ids: string[]): Promise<BulkFileResult> {
     return { ids: [] };
   }
 
-  const restoredIds = await db.transaction(async (tx) => {
-    const targets = await tx
-      .select({ id: file.id, folderId: file.folderId })
-      .from(file)
-      .where(
-        and(
-          eq(file.userId, userId),
-          inArray(file.id, fileIds),
-          isNotNull(file.deletedAt),
-        ),
-      );
-
-    if (!targets.length) {
-      return [];
-    }
-
-    const folderIds = Array.from(
-      new Set(
-        targets
-          .map((target) => target.folderId)
-          .filter((id): id is string => id !== null),
-      ),
-    );
-    const activeFolders = folderIds.length
-      ? await tx
-          .select({ id: folder.id })
-          .from(folder)
-          .where(
-            and(
-              eq(folder.userId, userId),
-              inArray(folder.id, folderIds),
-              isNull(folder.deletedAt),
-            ),
-          )
-      : [];
-    const activeFolderIds = new Set(activeFolders.map((row) => row.id));
-    const keepIds = targets
-      .filter(
-        (target) =>
-          target.folderId !== null && activeFolderIds.has(target.folderId),
-      )
-      .map((target) => target.id);
-    const detachIds = targets
-      .filter(
-        (target) =>
-          target.folderId === null || !activeFolderIds.has(target.folderId),
-      )
-      .map((target) => target.id);
-    const restored: string[] = [];
-
-    if (keepIds.length) {
-      const rows = await tx
-        .update(file)
-        .set({ deletedAt: null, trashRootId: null })
-        .where(
-          and(
-            eq(file.userId, userId),
-            inArray(file.id, keepIds),
-            isNotNull(file.deletedAt),
-          ),
-        )
-        .returning({ id: file.id });
-      restored.push(...rows.map((row) => row.id));
-    }
-
-    if (detachIds.length) {
-      const rows = await tx
-        .update(file)
-        .set({ deletedAt: null, trashRootId: null, folderId: null })
-        .where(
-          and(
-            eq(file.userId, userId),
-            inArray(file.id, detachIds),
-            isNotNull(file.deletedAt),
-          ),
-        )
-        .returning({ id: file.id });
-      restored.push(...rows.map((row) => row.id));
-    }
-
-    return restored;
-  });
+  const restoredIds = await trashUnit.restoreFiles(userId, fileIds);
 
   if (restoredIds.length) {
     revalidateFilePages(restoredIds);
@@ -1888,28 +1569,11 @@ export async function deleteFilesForever(
     return { ids: [] };
   }
 
-  const rows = await db
-    .select({ id: file.id, storageKey: file.storageKey })
-    .from(file)
-    .where(
-      and(
-        eq(file.userId, userId),
-        inArray(file.id, fileIds),
-        isNotNull(file.deletedAt),
-      ),
-    );
+  const rowIds = await trashUnit.deleteFilesForever(userId, fileIds);
 
-  if (!rows.length) {
+  if (!rowIds.length) {
     return { ids: [] };
   }
-
-  const rowIds = rows.map((row) => row.id);
-
-  // Object delete is idempotent, so a retry after a failed row delete is safe.
-  await deleteObjects(rows.map((row) => row.storageKey));
-  await db
-    .delete(file)
-    .where(and(eq(file.userId, userId), inArray(file.id, rowIds)));
 
   revalidateFilePages(rowIds);
   revalidatePath("/", "layout");
@@ -1924,30 +1588,10 @@ export async function emptyTrash(): Promise<{ error?: string }> {
     return { error: "Unauthorized" };
   }
 
-  const rows = await db
-    .select({ storageKey: file.storageKey })
-    .from(file)
-    .where(and(eq(file.userId, userId), isNotNull(file.deletedAt)));
-  const trashedFolders = await db
-    .select({ id: folder.id })
-    .from(folder)
-    .where(and(eq(folder.userId, userId), isNotNull(folder.deletedAt)));
+  const cleared = await trashUnit.emptyTrash(userId);
 
-  if (!rows.length && !trashedFolders.length) {
+  if (!cleared) {
     return {};
-  }
-
-  if (rows.length) {
-    await deleteObjects(rows.map((row) => row.storageKey));
-    await db
-      .delete(file)
-      .where(and(eq(file.userId, userId), isNotNull(file.deletedAt)));
-  }
-
-  if (trashedFolders.length) {
-    await db
-      .delete(folder)
-      .where(and(eq(folder.userId, userId), isNotNull(folder.deletedAt)));
   }
 
   revalidateFilePages();
