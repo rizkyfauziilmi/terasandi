@@ -3,6 +3,28 @@ import { expect, type Page, test } from "@playwright/test";
 const ADMIN_EMAIL = "admin@example.com";
 const ADMIN_PASSWORD = "correct-horse-1";
 
+function silentWav(seconds = 5) {
+  const sampleRate = 8000;
+  const samples = sampleRate * seconds;
+  const buffer = Buffer.alloc(44 + samples * 2);
+
+  buffer.write("RIFF", 0);
+  buffer.writeUInt32LE(36 + samples * 2, 4);
+  buffer.write("WAVE", 8);
+  buffer.write("fmt ", 12);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write("data", 36);
+  buffer.writeUInt32LE(samples * 2, 40);
+
+  return buffer;
+}
+
 test.use({ storageState: "tests/e2e/.auth/admin.json" });
 test.describe.configure({ mode: "serial" });
 
@@ -45,12 +67,41 @@ test("onboards, signs in, and keeps a new folder after a reload", async ({
 
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: "My drive" })).toBeVisible();
+
+  const tour = page.locator(".driver-popover");
+  await expect(tour).toBeVisible();
+  await expect(tour.locator(".driver-popover-title")).toHaveText(
+    "Your workspace",
+  );
+  for (let step = 0; step < 6; step++) {
+    await tour.locator(".driver-popover-next-btn").click();
+  }
+  await expect(tour.locator(".driver-popover-title")).toHaveText(
+    "Your account",
+  );
+  await tour.locator(".driver-popover-done-btn").click();
+  await expect(tour).toBeHidden();
   await page.context().storageState({ path: "tests/e2e/.auth/admin.json" });
 
   await createFolder(page, "E2E folder");
 
   await page.reload();
   await expect(page.getByRole("link", { name: "E2E folder" })).toBeVisible();
+  await expect(page.locator(".driver-popover")).toBeHidden();
+});
+
+test("replays the tour from the account menu", async ({ page }) => {
+  await openDrive(page);
+  await expect(page.locator(".driver-popover")).toBeHidden();
+
+  await page.getByRole("button", { name: "Open user menu" }).click();
+  await page.getByRole("menuitem", { name: "Take a tour" }).click();
+
+  const tour = page.locator(".driver-popover");
+  await expect(tour).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tour).toBeHidden();
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test("uploads, previews, stars, searches, and lists a recent file", async ({
@@ -94,6 +145,63 @@ test("uploads, previews, stars, searches, and lists a recent file", async ({
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/\/search\?q=hello$/);
   await expect(page.getByRole("link", { name: "hello.txt" })).toBeVisible();
+});
+
+test("pauses media preview when navigating away", async ({ page }) => {
+  await openDrive(page);
+
+  await page.getByRole("button", { name: "Upload files" }).click();
+  const dialog = page.getByRole("dialog", { name: "Upload files" });
+  await dialog
+    .locator('input[type="file"][multiple]:not([webkitdirectory])')
+    .setInputFiles({
+      name: "tone.wav",
+      mimeType: "audio/wav",
+      buffer: silentWav(),
+    });
+  await dialog.getByRole("button", { name: "Upload", exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  const fileLink = page.getByRole("link", { name: "tone.wav", exact: true });
+  await fileLink.click();
+  await expect(page).toHaveURL(/\/files\/[^/]+\/preview$/);
+
+  const audio = page.locator("audio");
+  await expect(audio).toBeVisible();
+  await audio.evaluate(async (element) => {
+    const player = element as HTMLAudioElement;
+    player.muted = true;
+    await player.play();
+  });
+  await expect
+    .poll(() =>
+      audio.evaluate((element) => (element as HTMLAudioElement).currentTime),
+    )
+    .toBeGreaterThan(0);
+  const playedTo = await audio.evaluate(
+    (element) => (element as HTMLAudioElement).currentTime,
+  );
+
+  await page
+    .getByRole("link", { name: "My drive", exact: true })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/$/);
+  expect(
+    await audio.evaluate((element) => (element as HTMLAudioElement).paused),
+  ).toBe(true);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/files\/[^/]+\/preview$/);
+  await expect(audio).toBeVisible();
+  expect(
+    await audio.evaluate((element) => (element as HTMLAudioElement).paused),
+  ).toBe(true);
+  expect(
+    await audio.evaluate(
+      (element) => (element as HTMLAudioElement).currentTime,
+    ),
+  ).toBeCloseTo(playedTo, 1);
 });
 
 test("creates a password-protected share link, unlocks it, and revokes it", async ({

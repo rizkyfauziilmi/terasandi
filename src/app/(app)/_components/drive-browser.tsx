@@ -20,6 +20,7 @@ import {
   FolderInputIcon,
   FolderOpenIcon,
   FolderPlusIcon,
+  LightbulbIcon,
   SearchIcon,
   Trash2Icon,
   UploadIcon,
@@ -55,6 +56,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Item,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableRow } from "@/components/ui/table";
 import {
@@ -117,7 +125,11 @@ function DriveHeader({
             <SearchIcon data-icon="inline-start" />
             Search all
           </Button>
-          <Button onClick={onUpload} aria-label="Upload files">
+          <Button
+            onClick={onUpload}
+            aria-label="Upload files"
+            data-tour="upload"
+          >
             <UploadIcon data-icon="inline-start" />
             Upload
           </Button>
@@ -255,6 +267,22 @@ type DropTarget = {
   kind: "files" | "items";
   folderId: string | null;
 };
+
+function DragUploadTip() {
+  return (
+    <Item variant="muted" size="xs" className="text-left">
+      <ItemMedia variant="icon">
+        <LightbulbIcon />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>Tip: drag and drop</ItemTitle>
+        <ItemDescription>
+          Drop files or folders anywhere on this page to upload them.
+        </ItemDescription>
+      </ItemContent>
+    </Item>
+  );
+}
 
 export function DriveBrowser({
   folders,
@@ -790,7 +818,7 @@ export function DriveBrowser({
 
         <DriveHeader folder={currentFolder} onUpload={() => openUpload()} />
 
-        <Card>
+        <Card data-tour="contents">
           <CardHeader className="border-b [.border-b]:pb-4">
             <CardTitle>Contents</CardTitle>
             <CardDescription>
@@ -900,14 +928,18 @@ export function DriveBrowser({
               <DataTableEmptyState
                 icon={<FolderIcon />}
                 title="This folder is empty"
-                description="Drag files or folders here or use Upload to add them to this folder. Use New folder to organize it."
-              />
+                description="Use Upload to add files to this folder. Use New folder to organize it."
+              >
+                <DragUploadTip />
+              </DataTableEmptyState>
             ) : (
               <DataTableEmptyState
                 icon={<UploadIcon />}
                 title="No files yet"
-                description="Drag files or folders here or use Upload to store your first file in My drive."
-              />
+                description="Use Upload to store your first file in My drive."
+              >
+                <DragUploadTip />
+              </DataTableEmptyState>
             )}
           </CardContent>
         </Card>

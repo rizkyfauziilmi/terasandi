@@ -24,6 +24,7 @@ Tagline: **Your files. Your control.** Use it on brand surfaces only: the sideba
 | Recent        | Reopen a file opened or uploaded last                                         | Table, empty state                                               |
 | Trash         | Restore a mis-deleted file or folder or erase it for good                     | Table, dropdown, alert dialog, empty state                       |
 | Storage quota | Know how full the drive is before uploading                                   | Progress, card, alert                                            |
+| Product tour  | Learn the main drive surfaces once                                            | Spotlight overlay, popover, progress, buttons                    |
 | Account       | Sign in, onboarding, sessions, delete account                                 | Field, input group, card, alert dialog                           |
 
 Two densities coexist: compact rows for the file list (32px row height) and comfortable cards for sharing and settings (16px padding).

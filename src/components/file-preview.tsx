@@ -9,7 +9,13 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { CodeBlock } from "@/components/code-block";
 import { FileTypeIcon } from "@/components/file-icon";
@@ -248,6 +254,17 @@ export function FilePreview({
   const kind = previewKindFromMime(file.mimeType);
   const url = contentUrl;
   const [mediaFailed, setMediaFailed] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
+
+  // Cache Components hides routes with Activity instead of unmounting them, so
+  // display: none does not stop playback. Pause on hide and keep the position.
+  useLayoutEffect(() => {
+    return () => {
+      videoRef.current?.pause();
+      audioRef.current?.pause();
+    };
+  }, []);
 
   // Marked on mount from the client so a prefetched page is not counted as opened.
   useEffect(() => {
@@ -277,6 +294,7 @@ export function FilePreview({
         return (
           <div className="flex h-full items-center justify-center bg-muted/40 p-2">
             <video
+              ref={videoRef}
               src={url}
               controls
               preload="metadata"
@@ -297,6 +315,7 @@ export function FilePreview({
               />
             </div>
             <audio
+              ref={audioRef}
               src={url}
               controls
               preload="metadata"

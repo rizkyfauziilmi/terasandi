@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 
+import { isAdmin } from "@/lib/auth/is-admin";
 import { requireUser } from "@/lib/auth/session";
 import { UUID_PATTERN } from "@/lib/files/folder";
 import { listFiles } from "@/lib/queries/file";
@@ -18,13 +19,17 @@ import {
   DriveBrowser,
   DriveBrowserSkeleton,
 } from "./_components/drive-browser";
+import { ProductTour } from "./_components/product-tour";
 
 export const metadata: Metadata = {
   title: "My drive · Terasandi",
 };
 
 type HomeProps = {
-  searchParams: Promise<{ folder?: string | string[] }>;
+  searchParams: Promise<{
+    folder?: string | string[];
+    tour?: string | string[];
+  }>;
 };
 
 async function DriveFiles({ searchParams }: HomeProps) {
@@ -38,6 +43,8 @@ async function DriveFiles({ searchParams }: HomeProps) {
   const requested = Array.isArray(query.folder)
     ? query.folder[0]
     : query.folder;
+  const forceTour =
+    (Array.isArray(query.tour) ? query.tour[0] : query.tour) === "1";
   let folderId: string | null = null;
 
   if (requested !== undefined && requested !== "") {
@@ -73,16 +80,21 @@ async function DriveFiles({ searchParams }: HomeProps) {
   ]);
 
   return (
-    <DriveBrowser
-      key={folderId ?? "root"}
-      folders={folders}
-      files={files}
-      allFolders={allFolders}
-      currentFolder={currentFolder}
-      breadcrumbs={breadcrumbs}
-      maxFileSizeBytes={maxUploadSizeBytes}
-      uploadConcurrency={uploadConcurrency}
-    />
+    <>
+      <DriveBrowser
+        key={folderId ?? "root"}
+        folders={folders}
+        files={files}
+        allFolders={allFolders}
+        currentFolder={currentFolder}
+        breadcrumbs={breadcrumbs}
+        maxFileSizeBytes={maxUploadSizeBytes}
+        uploadConcurrency={uploadConcurrency}
+      />
+      {forceTour || user.tourCompletedAt == null ? (
+        <ProductTour forceStart={forceTour} isAdmin={isAdmin(user.role)} />
+      ) : null}
+    </>
   );
 }
 

@@ -43,6 +43,7 @@ import {
 import { sanitizeFileName } from "@/lib/files/sanitize";
 import { getStoredAppSettings } from "@/lib/settings/app-settings";
 import { getUserUploadConcurrency } from "@/lib/settings/user-settings";
+import { markTourCompleted } from "@/lib/tour/status";
 import { hashSharePassword } from "@/lib/files/share-access";
 import {
   createReadUrl,
@@ -85,6 +86,19 @@ async function currentUserId() {
   const user = await requireUser();
 
   return user?.id ?? null;
+}
+
+export async function completeTour(): Promise<{ error?: string }> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  await markTourCompleted(userId);
+  revalidatePath("/");
+
+  return {};
 }
 
 function revalidateFilePages(ids?: string | string[]) {

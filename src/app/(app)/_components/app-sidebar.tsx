@@ -62,7 +62,7 @@ function SidebarNavMenu({ pathname }: { pathname: string }) {
   const items = isAdmin ? [DASHBOARD_ITEM, ...NAV_ITEMS] : NAV_ITEMS;
 
   return (
-    <SidebarContent>
+    <SidebarContent data-tour="workspace-nav">
       <SidebarGroup>
         <SidebarGroupLabel>Workspace</SidebarGroupLabel>
         <SidebarGroupContent>
@@ -72,6 +72,9 @@ function SidebarNavMenu({ pathname }: { pathname: string }) {
                 <SidebarMenuButton
                   tooltip={item.title}
                   isActive={item.href === pathname}
+                  data-tour={
+                    item.href === DASHBOARD_ITEM.href ? "dashboard" : undefined
+                  }
                   render={<Link href={item.href} />}
                   onClick={() => setOpenMobile(false)}
                 >
@@ -108,7 +111,10 @@ export function AppSidebar({ storageUsage }: { storageUsage: ReactNode }) {
         </SidebarMenu>
       </SidebarHeader>
 
-      <div className="px-2 pb-2 group-data-[collapsible=icon]:hidden">
+      <div
+        className="px-2 pb-2 group-data-[collapsible=icon]:hidden"
+        data-tour="search"
+      >
         <Suspense
           fallback={
             <div className="h-8 rounded-lg border border-input bg-background" />
@@ -122,7 +128,10 @@ export function AppSidebar({ storageUsage }: { storageUsage: ReactNode }) {
       </div>
 
       <SidebarNavMenu pathname={pathname} />
-      <SidebarFooter className="group-data-[collapsible=icon]:hidden">
+      <SidebarFooter
+        className="group-data-[collapsible=icon]:hidden"
+        data-tour="storage"
+      >
         {storageUsage}
         <p className="px-2 text-xs text-muted-foreground">
           Terasandi v{version}

@@ -38,3 +38,10 @@ The ordered directory and file entries of a folder download before any object
 bytes stream. The folder-archive module owns path sanitization, collision
 suffixes, and traversal order as a pure plan; streaming maps those entries to
 archiver with lazy S3 reads.
+
+## Product tour
+
+One guided tour shown on the first visit to My drive and replayable from the
+user menu. The tour-steps module owns the ordered step list and the admin-only
+dashboard step; driver.js owns the overlay and popover. Completion is stored on
+the user row and only set when the tour ends without errors.
