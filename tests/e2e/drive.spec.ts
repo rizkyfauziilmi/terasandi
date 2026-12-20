@@ -3,6 +3,28 @@ import { expect, type Page, test } from "@playwright/test";
 const ADMIN_EMAIL = "admin@example.com";
 const ADMIN_PASSWORD = "correct-horse-1";
 
+function silentWav(seconds = 5) {
+  const sampleRate = 8000;
+  const samples = sampleRate * seconds;
+  const buffer = Buffer.alloc(44 + samples * 2);
+
+  buffer.write("RIFF", 0);
+  buffer.writeUInt32LE(36 + samples * 2, 4);
+  buffer.write("WAVE", 8);
+  buffer.write("fmt ", 12);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write("data", 36);
+  buffer.writeUInt32LE(samples * 2, 40);
+
+  return buffer;
+}
+
 test.use({ storageState: "tests/e2e/.auth/admin.json" });
 test.describe.configure({ mode: "serial" });
 
@@ -123,6 +145,63 @@ test("uploads, previews, stars, searches, and lists a recent file", async ({
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/\/search\?q=hello$/);
   await expect(page.getByRole("link", { name: "hello.txt" })).toBeVisible();
+});
+
+test("pauses media preview when navigating away", async ({ page }) => {
+  await openDrive(page);
+
+  await page.getByRole("button", { name: "Upload files" }).click();
+  const dialog = page.getByRole("dialog", { name: "Upload files" });
+  await dialog
+    .locator('input[type="file"][multiple]:not([webkitdirectory])')
+    .setInputFiles({
+      name: "tone.wav",
+      mimeType: "audio/wav",
+      buffer: silentWav(),
+    });
+  await dialog.getByRole("button", { name: "Upload", exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  const fileLink = page.getByRole("link", { name: "tone.wav", exact: true });
+  await fileLink.click();
+  await expect(page).toHaveURL(/\/files\/[^/]+\/preview$/);
+
+  const audio = page.locator("audio");
+  await expect(audio).toBeVisible();
+  await audio.evaluate(async (element) => {
+    const player = element as HTMLAudioElement;
+    player.muted = true;
+    await player.play();
+  });
+  await expect
+    .poll(() =>
+      audio.evaluate((element) => (element as HTMLAudioElement).currentTime),
+    )
+    .toBeGreaterThan(0);
+  const playedTo = await audio.evaluate(
+    (element) => (element as HTMLAudioElement).currentTime,
+  );
+
+  await page
+    .getByRole("link", { name: "My drive", exact: true })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/$/);
+  expect(
+    await audio.evaluate((element) => (element as HTMLAudioElement).paused),
+  ).toBe(true);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/files\/[^/]+\/preview$/);
+  await expect(audio).toBeVisible();
+  expect(
+    await audio.evaluate((element) => (element as HTMLAudioElement).paused),
+  ).toBe(true);
+  expect(
+    await audio.evaluate(
+      (element) => (element as HTMLAudioElement).currentTime,
+    ),
+  ).toBeCloseTo(playedTo, 1);
 });
 
 test("creates a password-protected share link, unlocks it, and revokes it", async ({
