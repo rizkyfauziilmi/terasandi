@@ -23,6 +23,7 @@ export const user = pgTable("user", {
     .default(10737418240)
     .notNull(),
   uploadConcurrency: integer("upload_concurrency").default(4).notNull(),
+  tourCompletedAt: timestamp("tour_completed_at"),
   banned: boolean("banned").default(false),
   banReason: text("ban_reason"),
   banExpires: timestamp("ban_expires"),

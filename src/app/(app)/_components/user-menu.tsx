@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LogOutIcon, SettingsIcon } from "lucide-react";
+import { CompassIcon, LogOutIcon, SettingsIcon } from "lucide-react";
 
 import { authClient } from "@/lib/auth/client";
 import { notifyError } from "@/lib/ui/notify";
@@ -87,6 +87,7 @@ export function UserMenu() {
             size="icon"
             className="rounded-full"
             aria-label="Open user menu"
+            data-tour="user-menu"
           />
         }
       >
@@ -107,6 +108,10 @@ export function UserMenu() {
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
+          <DropdownMenuItem render={<Link href="/?tour=1" />}>
+            <CompassIcon />
+            Take a tour
+          </DropdownMenuItem>
           <DropdownMenuItem render={<Link href="/settings" />}>
             <SettingsIcon />
             Settings

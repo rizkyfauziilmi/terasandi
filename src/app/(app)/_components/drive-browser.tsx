@@ -117,7 +117,11 @@ function DriveHeader({
             <SearchIcon data-icon="inline-start" />
             Search all
           </Button>
-          <Button onClick={onUpload} aria-label="Upload files">
+          <Button
+            onClick={onUpload}
+            aria-label="Upload files"
+            data-tour="upload"
+          >
             <UploadIcon data-icon="inline-start" />
             Upload
           </Button>
@@ -790,7 +794,7 @@ export function DriveBrowser({
 
         <DriveHeader folder={currentFolder} onUpload={() => openUpload()} />
 
-        <Card>
+        <Card data-tour="contents">
           <CardHeader className="border-b [.border-b]:pb-4">
             <CardTitle>Contents</CardTitle>
             <CardDescription>

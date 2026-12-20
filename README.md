@@ -16,6 +16,8 @@ S3-compatible storage, and keeps account management in your hands.
   progress, and size limits.
 - **Previews** — image, video, audio, PDF, and text files open in the browser.
 - **Private accounts** — email or username sign-in; public sign-up is disabled.
+- **First-run tour** — spotlight walkthrough of the drive, search, upload,
+  storage, account menu, and admin dashboard, replayable from the user menu.
 - **First-run onboarding** — the first account becomes the root admin.
 - **User management** — admins create users, change roles, ban or unban,
   impersonate, inspect per-user sessions with details and revoke them, remove

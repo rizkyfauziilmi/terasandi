@@ -45,12 +45,41 @@ test("onboards, signs in, and keeps a new folder after a reload", async ({
 
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("heading", { name: "My drive" })).toBeVisible();
+
+  const tour = page.locator(".driver-popover");
+  await expect(tour).toBeVisible();
+  await expect(tour.locator(".driver-popover-title")).toHaveText(
+    "Your workspace",
+  );
+  for (let step = 0; step < 6; step++) {
+    await tour.locator(".driver-popover-next-btn").click();
+  }
+  await expect(tour.locator(".driver-popover-title")).toHaveText(
+    "Your account",
+  );
+  await tour.locator(".driver-popover-done-btn").click();
+  await expect(tour).toBeHidden();
   await page.context().storageState({ path: "tests/e2e/.auth/admin.json" });
 
   await createFolder(page, "E2E folder");
 
   await page.reload();
   await expect(page.getByRole("link", { name: "E2E folder" })).toBeVisible();
+  await expect(page.locator(".driver-popover")).toBeHidden();
+});
+
+test("replays the tour from the account menu", async ({ page }) => {
+  await openDrive(page);
+  await expect(page.locator(".driver-popover")).toBeHidden();
+
+  await page.getByRole("button", { name: "Open user menu" }).click();
+  await page.getByRole("menuitem", { name: "Take a tour" }).click();
+
+  const tour = page.locator(".driver-popover");
+  await expect(tour).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tour).toBeHidden();
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test("uploads, previews, stars, searches, and lists a recent file", async ({

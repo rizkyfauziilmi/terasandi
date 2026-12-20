@@ -81,6 +81,11 @@ export const auth = betterAuth({
         required: false,
         input: false,
       },
+      tourCompletedAt: {
+        type: "date",
+        required: false,
+        input: false,
+      },
     },
   },
   emailAndPassword: {
