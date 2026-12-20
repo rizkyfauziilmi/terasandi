@@ -8,29 +8,20 @@ S3-compatible storage, and keeps account management in your hands.
 
 ## Features
 
-- **Drive browser** — nested folders, global search, multi-select, move, rename,
-  trash, restore, drag-and-drop moving, and download files and folders (including
-  folder ZIP downloads).
-- **Drag-and-drop uploads** — drop files or OS folders on the page, onto a folder
-  row, or in the upload dialog, with nested folder structure preserved, per-file
-  progress, and size limits.
-- **Previews** — image, video, audio, PDF, and text files open in the browser.
-- **Private accounts** — email or username sign-in; public sign-up is disabled.
-- **First-run tour** — spotlight walkthrough of the drive, search, upload,
-  storage, account menu, and admin dashboard, replayable from the user menu.
-- **First-run onboarding** — the first account becomes the root admin.
-- **User management** — admins create users, change roles, ban or unban,
-  impersonate, inspect per-user sessions with details and revoke them, remove
-  access, and adjust storage quotas from the Dashboard. The root admin cannot
-  be demoted, banned, impersonated, or removed.
-- **Storage settings** — admins set the maximum upload size, total server storage
-  capacity, and default storage quota for new users from Settings, without
-  editing `.env`.
-- **S3-compatible storage** — uploads and downloads go straight from the browser
-  to storage through presigned URLs; file bytes never pass through the app.
-- **Profile settings** — update your name, username, and profile photo. Avatars
-  are stored in S3/MinIO and served through presigned URLs.
-- **Light and dark themes.**
+- 🗂️ **Drive browser** — nested folders, global search, multi-select, move, rename, trash, restore, drag-and-drop, and download files or folders as ZIP archives.
+- 📤 **Drag-and-drop uploads** — drop files or OS folders on the page, onto a folder row, or in the upload dialog. Nested folder structure is preserved, with per-file progress, retries, and configurable size limits.
+- 👁️ **In-browser previews** — images, video, audio, PDFs, and text files. Markdown gets rendered preview with a source toggle, and code gets syntax highlighting.
+- 🔗 **Sharing links** — create public links, set an expiry, add a password, and revoke access from the Shared page.
+- ⭐ **Recent, starred, and shared views** — jump back to recent files, keep favorites handy, and manage active share links.
+- 🗑️ **Trash with restore** — deleting moves files to Trash first; restore them or delete permanently from Trash.
+- 🔐 **Private accounts** — email or username sign-in; public sign-up is disabled.
+- 🧭 **First-run tour** — spotlight walkthrough of the drive, search, upload, storage, account menu, and admin dashboard, replayable from the user menu.
+- 🚀 **First-run onboarding** — the first account becomes the root admin.
+- 👥 **User management** — admins create users, change roles, ban or unban, impersonate, inspect per-user sessions, revoke sessions, remove access, and adjust storage quotas from the Dashboard. The root admin cannot be demoted, banned, impersonated, or removed.
+- 💾 **Storage settings** — admins set the maximum upload size, total server storage capacity, and default quota for new users from Settings, without editing `.env`.
+- ☁️ **S3-compatible storage** — uploads and downloads go straight from the browser to storage through presigned URLs; file bytes never pass through the app.
+- 👤 **Profile settings** — update your name, username, and profile photo. Avatars are stored in S3/MinIO and served through presigned URLs.
+- 🌗 **Light and dark themes.**
 
 ## Tech stack
 
