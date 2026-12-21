@@ -8,7 +8,7 @@ import {
   UserPlusIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import useSWR from "swr";
 import type { RowSelectionState, SortingState } from "@tanstack/react-table";
@@ -21,6 +21,7 @@ import {
   useDataTable,
 } from "@/components/data-table";
 import { authClient } from "@/lib/auth/client";
+import { useSession } from "@/lib/auth/session-client";
 import { parseGbInput, toGbString } from "@/lib/files/gb-input";
 import { BYTES_PER_GB, formatBytes } from "@/lib/files/record";
 import type { UserStorageSummary } from "@/lib/queries/storage";
@@ -772,9 +773,15 @@ function ConfirmActionDialog({
   );
 }
 
-export function UserManagement() {
+export function UserManagement({
+  initialUsers,
+  initialStorage,
+}: {
+  initialUsers: ManagedUser[];
+  initialStorage: UserStorageSummary[];
+}) {
   const router = useRouter();
-  const { data: session } = authClient.useSession();
+  const { data: session } = useSession();
   const currentUser = parseUser(session?.user);
   const isAdmin = currentUser.isAdmin;
 
@@ -806,6 +813,7 @@ export function UserManagement() {
       return (data?.users ?? []) as ManagedUser[];
     },
     {
+      fallbackData: initialUsers,
       onError: (error: Error) => notifyError(error.message, TOAST_ID),
     },
   );
@@ -824,6 +832,7 @@ export function UserManagement() {
       return (await response.json()) as UserStorageSummary[];
     },
     {
+      fallbackData: initialStorage,
       onError: (error: Error) => notifyError(error.message, TOAST_ID),
     },
   );
@@ -833,10 +842,10 @@ export function UserManagement() {
     [storage],
   );
 
-  function refresh() {
+  const refresh = useCallback(() => {
     void mutate();
     void mutateStorage();
-  }
+  }, [mutate, mutateStorage]);
 
   async function handleQuotaChange(values: QuotaValues) {
     if (!quotaUser) {
@@ -907,20 +916,23 @@ export function UserManagement() {
     setResetUser(null);
   }
 
-  async function handleRoleChange(user: ManagedUser, role: UserRole) {
-    const { error } = await authClient.admin.setRole({
-      userId: user.id,
-      role,
-    });
+  const handleRoleChange = useCallback(
+    async (user: ManagedUser, role: UserRole) => {
+      const { error } = await authClient.admin.setRole({
+        userId: user.id,
+        role,
+      });
 
-    if (error) {
-      notifyError(error.message ?? "Failed to change role", TOAST_ID);
-      return;
-    }
+      if (error) {
+        notifyError(error.message ?? "Failed to change role", TOAST_ID);
+        return;
+      }
 
-    notifySuccess(`${user.name} is now ${role}.`, TOAST_ID);
-    refresh();
-  }
+      notifySuccess(`${user.name} is now ${role}.`, TOAST_ID);
+      refresh();
+    },
+    [refresh],
+  );
 
   async function handleBan(values: BanValues) {
     if (!banUser) {
@@ -961,20 +973,23 @@ export function UserManagement() {
     refresh();
   }
 
-  async function handleImpersonate(user: ManagedUser) {
-    const { error } = await authClient.admin.impersonateUser({
-      userId: user.id,
-    });
+  const handleImpersonate = useCallback(
+    async (user: ManagedUser) => {
+      const { error } = await authClient.admin.impersonateUser({
+        userId: user.id,
+      });
 
-    if (error) {
-      notifyError(error.message ?? "Failed to impersonate user", TOAST_ID);
-      return;
-    }
+      if (error) {
+        notifyError(error.message ?? "Failed to impersonate user", TOAST_ID);
+        return;
+      }
 
-    notifySuccess(`Impersonating ${user.name}.`, TOAST_ID);
-    router.replace("/");
-    router.refresh();
-  }
+      notifySuccess(`Impersonating ${user.name}.`, TOAST_ID);
+      router.replace("/");
+      router.refresh();
+    },
+    [router],
+  );
 
   async function handleRemove(user: ManagedUser) {
     const { error } = await authClient.admin.removeUser({ userId: user.id });

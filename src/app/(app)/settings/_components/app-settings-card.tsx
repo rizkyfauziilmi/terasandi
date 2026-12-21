@@ -42,13 +42,17 @@ import {
 
 const TOAST_ID = "settings-app";
 
-type StoredSettings = {
+export type StoredSettings = {
   maxUploadSizeBytes: number;
   storageCapacityBytes: number;
   defaultUserQuotaBytes: number;
 };
 
-export function AppSettingsCard() {
+export function AppSettingsCard({
+  initialSettings,
+}: {
+  initialSettings: StoredSettings;
+}) {
   const [pending, setPending] = useState(false);
   const { data, error, isLoading, mutate } = useSWR<StoredSettings>(
     "admin/app-settings",
@@ -62,6 +66,7 @@ export function AppSettingsCard() {
       return (await response.json()) as StoredSettings;
     },
     {
+      fallbackData: initialSettings,
       onError: (swrError: Error) => notifyError(swrError.message, TOAST_ID),
     },
   );

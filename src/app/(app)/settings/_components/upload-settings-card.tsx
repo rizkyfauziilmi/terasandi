@@ -38,11 +38,15 @@ import {
 
 const TOAST_ID = "settings-uploads";
 
-type StoredUploadSettings = {
+export type StoredUploadSettings = {
   concurrency: number;
 };
 
-export function UploadSettingsCard() {
+export function UploadSettingsCard({
+  initialSettings,
+}: {
+  initialSettings: StoredUploadSettings;
+}) {
   const [pending, setPending] = useState(false);
   const { data, error, isLoading, mutate } = useSWR<StoredUploadSettings>(
     "user/upload-settings",
@@ -56,6 +60,7 @@ export function UploadSettingsCard() {
       return (await response.json()) as StoredUploadSettings;
     },
     {
+      fallbackData: initialSettings,
       onError: (swrError: Error) => notifyError(swrError.message, TOAST_ID),
     },
   );

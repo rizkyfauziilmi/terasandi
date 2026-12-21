@@ -18,7 +18,10 @@ import { Bar, BarChart, Label, Pie, PieChart, XAxis, YAxis } from "recharts";
 import { cn } from "cn";
 
 import { formatBytes } from "@/lib/files/record";
-import type { ServerStorageOverview } from "@/lib/queries/storage";
+import type {
+  ServerStorageOverview,
+  UserStorageSummary,
+} from "@/lib/queries/storage";
 import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -45,6 +48,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { UserManagement } from "./user-management";
+import type { ManagedUser } from "./user-types";
 
 type StatCardProps = {
   label: string;
@@ -200,7 +204,15 @@ function getStorageStatus(limited: boolean, percent: number): StorageStatus {
   };
 }
 
-export function DashboardView({ storage }: { storage: ServerStorageOverview }) {
+export function DashboardView({
+  storage,
+  users,
+  userStorage,
+}: {
+  storage: ServerStorageOverview;
+  users: ManagedUser[];
+  userStorage: UserStorageSummary[];
+}) {
   const limited = storage.capacityBytes > 0;
   const percent = limited
     ? Math.min(
@@ -562,7 +574,7 @@ export function DashboardView({ storage }: { storage: ServerStorageOverview }) {
         />
       </div>
 
-      <UserManagement />
+      <UserManagement initialUsers={users} initialStorage={userStorage} />
     </>
   );
 }

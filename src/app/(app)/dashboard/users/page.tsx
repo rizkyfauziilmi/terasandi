@@ -7,6 +7,8 @@ import { PageHeader } from "@/components/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isAdmin } from "@/lib/auth/is-admin";
 import { requireUser } from "@/lib/auth/session";
+import { listUserStorage } from "@/lib/queries/storage";
+import { listManagedUsers } from "@/lib/queries/user";
 import { UserManagement } from "../_components/user-management";
 
 export const metadata: Metadata = {
@@ -24,6 +26,11 @@ async function UsersContent() {
     redirect("/");
   }
 
+  const [users, userStorage] = await Promise.all([
+    listManagedUsers(),
+    listUserStorage(),
+  ]);
+
   return (
     <>
       <PageHeader
@@ -32,7 +39,7 @@ async function UsersContent() {
         description="Create, manage, and review access for every account."
       />
 
-      <UserManagement />
+      <UserManagement initialUsers={users} initialStorage={userStorage} />
     </>
   );
 }

@@ -1,19 +1,23 @@
-"use client";
-
 import { SettingsIcon } from "lucide-react";
 
 import { PageHeader } from "@/components/page-header";
-import { authClient } from "@/lib/auth/client";
-import { parseUser } from "@/lib/user/profile";
 import { AppearanceCard } from "./appearance-card";
-import { AppSettingsCard } from "./app-settings-card";
+import { AppSettingsCard, type StoredSettings } from "./app-settings-card";
 import { ProfileCard } from "./profile-card";
-import { UploadSettingsCard } from "./upload-settings-card";
+import {
+  UploadSettingsCard,
+  type StoredUploadSettings,
+} from "./upload-settings-card";
 
-export function SettingsView() {
-  const { data: session } = authClient.useSession();
-  const currentUser = parseUser(session?.user);
-
+export function SettingsView({
+  isAdmin,
+  uploadSettings,
+  appSettings,
+}: {
+  isAdmin: boolean;
+  uploadSettings: StoredUploadSettings;
+  appSettings: StoredSettings | null;
+}) {
   return (
     <>
       <PageHeader
@@ -26,9 +30,11 @@ export function SettingsView() {
 
       <AppearanceCard />
 
-      <UploadSettingsCard />
+      <UploadSettingsCard initialSettings={uploadSettings} />
 
-      {currentUser.isAdmin ? <AppSettingsCard /> : null}
+      {isAdmin && appSettings ? (
+        <AppSettingsCard initialSettings={appSettings} />
+      ) : null}
     </>
   );
 }

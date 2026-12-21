@@ -22,7 +22,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { authClient } from "@/lib/auth/client";
+import { useSession } from "@/lib/auth/session-client";
 import { formatBytes } from "@/lib/files/record";
 import { postToStorage } from "@/lib/files/upload-client";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
@@ -43,7 +43,7 @@ import { profileSchema, type ProfileValues } from "./profile-schema";
 const TOAST_ID = "settings-profile";
 
 export function ProfileCard() {
-  const { data: session, refetch } = authClient.useSession();
+  const { data: session, refetch } = useSession();
   const currentUser = parseUser(session?.user);
   const [uploading, setUploading] = useState(false);
   const [removing, setRemoving] = useState(false);
