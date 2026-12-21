@@ -7,19 +7,7 @@ import { db } from "@/db";
 import { user } from "@/db/schema";
 import { requireAdmin } from "@/lib/auth/session";
 import { BYTES_PER_GB } from "@/lib/files/record";
-import { listUserStorage } from "@/lib/queries/storage";
 import { updateQuotaSchema } from "./_components/quota-schema";
-
-export async function getUserStorage(): Promise<{
-  error?: string;
-  storage?: Awaited<ReturnType<typeof listUserStorage>>;
-}> {
-  if (!(await requireAdmin())) {
-    return { error: "Unauthorized" };
-  }
-
-  return { storage: await listUserStorage() };
-}
 
 export async function updateUserQuota(input: {
   userId: string;

@@ -75,7 +75,7 @@ import {
 } from "@/components/ui/sheet";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { getUserStorage, updateUserQuota } from "../actions";
+import { updateUserQuota } from "../actions";
 import { BAN_DURATION_OPTIONS, banSchema, type BanValues } from "./ban-schema";
 import { quotaSchema, type QuotaValues } from "./quota-schema";
 import { createUserColumns, type UserTableRow } from "./user-columns";
@@ -815,13 +815,13 @@ export function UserManagement() {
   >(
     isAdmin ? "admin/storage" : null,
     async () => {
-      const result = await getUserStorage();
+      const response = await fetch("/api/dashboard/storage");
 
-      if (result.error || !result.storage) {
-        throw new Error(result.error ?? "Failed to load storage");
+      if (!response.ok) {
+        throw new Error("Failed to load storage");
       }
 
-      return result.storage;
+      return (await response.json()) as UserStorageSummary[];
     },
     {
       onError: (error: Error) => notifyError(error.message, TOAST_ID),

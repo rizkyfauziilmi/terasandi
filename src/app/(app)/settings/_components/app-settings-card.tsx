@@ -34,7 +34,7 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
-import { getAppSettings, updateAppSettings } from "../actions";
+import { updateAppSettings } from "../actions";
 import {
   appSettingsSchema,
   type AppSettingsValues,
@@ -53,13 +53,13 @@ export function AppSettingsCard() {
   const { data, error, isLoading, mutate } = useSWR<StoredSettings>(
     "admin/app-settings",
     async () => {
-      const result = await getAppSettings();
+      const response = await fetch("/api/settings/app");
 
-      if (result.error || !result.settings) {
-        throw new Error(result.error ?? "Failed to load app settings");
+      if (!response.ok) {
+        throw new Error("Failed to load app settings");
       }
 
-      return result.settings;
+      return (await response.json()) as StoredSettings;
     },
     {
       onError: (swrError: Error) => notifyError(swrError.message, TOAST_ID),

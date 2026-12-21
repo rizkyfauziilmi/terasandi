@@ -30,7 +30,7 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
-import { getUploadSettings, updateUploadSettings } from "../actions";
+import { updateUploadSettings } from "../actions";
 import {
   uploadSettingsSchema,
   type UploadSettingsValues,
@@ -47,13 +47,13 @@ export function UploadSettingsCard() {
   const { data, error, isLoading, mutate } = useSWR<StoredUploadSettings>(
     "user/upload-settings",
     async () => {
-      const result = await getUploadSettings();
+      const response = await fetch("/api/settings/upload");
 
-      if (result.error || !result.settings) {
-        throw new Error(result.error ?? "Failed to load upload settings");
+      if (!response.ok) {
+        throw new Error("Failed to load upload settings");
       }
 
-      return result.settings;
+      return (await response.json()) as StoredUploadSettings;
     },
     {
       onError: (swrError: Error) => notifyError(swrError.message, TOAST_ID),

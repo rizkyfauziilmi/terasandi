@@ -297,6 +297,15 @@ test("renames, moves, downloads, trashes, restores, and deletes items", async ({
     page.getByRole("link", { name: "renamed.txt", exact: true }),
   ).toBeVisible();
 
+  const fileDownloadPromise = page.waitForEvent("download");
+  await openItemAction(page, "renamed.txt", "Download");
+  const fileDownload = await fileDownloadPromise;
+  expect(fileDownload.suggestedFilename()).toBe("renamed.txt");
+  const fileStream = await fileDownload.createReadStream();
+  let fileBytes = 0;
+  for await (const chunk of fileStream) fileBytes += chunk.length;
+  expect(fileBytes).toBeGreaterThan(0);
+
   await page.goto("/");
   await expect(page).toHaveURL(/\/$/);
   await expect(

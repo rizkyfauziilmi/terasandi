@@ -15,14 +15,8 @@ import {
   readObject,
   writeObject,
 } from "@/lib/files/storage";
-import {
-  getStoredAppSettings,
-  setStoredAppSettings,
-} from "@/lib/settings/app-settings";
-import {
-  getUserUploadConcurrency,
-  setUserUploadConcurrency,
-} from "@/lib/settings/user-settings";
+import { setStoredAppSettings } from "@/lib/settings/app-settings";
+import { setUserUploadConcurrency } from "@/lib/settings/user-settings";
 import {
   AVATAR_MAX_BYTES,
   AVATAR_MIME_TYPES,
@@ -38,17 +32,6 @@ import { normalizeAvatar } from "@/lib/user/avatar-image";
 import { updateAppSettingsSchema } from "./_components/app-settings-schema";
 import { profileSchema } from "./_components/profile-schema";
 import { updateUploadSettingsSchema } from "./_components/upload-settings-schema";
-
-export async function getAppSettings(): Promise<{
-  error?: string;
-  settings?: Awaited<ReturnType<typeof getStoredAppSettings>>;
-}> {
-  if (!(await requireAdmin())) {
-    return { error: "Unauthorized" };
-  }
-
-  return { settings: await getStoredAppSettings() };
-}
 
 export async function updateAppSettings(input: {
   maxUploadSizeGb: number;
@@ -83,23 +66,6 @@ export async function updateAppSettings(input: {
   revalidatePath("/dashboard");
 
   return {};
-}
-
-export async function getUploadSettings(): Promise<{
-  error?: string;
-  settings?: { concurrency: number };
-}> {
-  const currentUser = await requireUser();
-
-  if (!currentUser) {
-    return { error: "Unauthorized" };
-  }
-
-  return {
-    settings: {
-      concurrency: await getUserUploadConcurrency(currentUser.id),
-    },
-  };
 }
 
 export async function updateUploadSettings(input: {
