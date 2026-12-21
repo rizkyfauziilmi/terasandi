@@ -74,6 +74,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { updateUserQuota } from "../actions";
@@ -93,7 +94,6 @@ const TOAST_ID = "dashboard-users";
 type UserManagementCardProps = {
   users: ManagedUser[];
   storageByUser: Map<string, UserStorageSummary>;
-  loading: boolean;
   error: unknown;
   currentUserId: string | null;
   rootUserId: string | undefined;
@@ -110,7 +110,6 @@ type UserManagementCardProps = {
 function UserManagementCard({
   users,
   storageByUser,
-  loading,
   error,
   currentUserId,
   rootUserId,
@@ -234,11 +233,7 @@ function UserManagementCard({
                       colSpan={table.getVisibleLeafColumns().length}
                       className="h-16 pl-4 text-muted-foreground"
                     >
-                      {loading
-                        ? "Loading users..."
-                        : error
-                          ? "Failed to load users."
-                          : "No users yet."}
+                      {error ? "Failed to load users." : "No users yet."}
                     </TableCell>
                   </TableRow>
                 }
@@ -773,6 +768,56 @@ function ConfirmActionDialog({
   );
 }
 
+export function UserManagementSkeleton() {
+  return (
+    <Card aria-hidden="true">
+      <CardHeader className="border-b [.border-b]:pb-4">
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-5 w-40" />
+          <Skeleton className="h-4 w-56" />
+        </div>
+        <CardAction>
+          <Skeleton className="h-8 w-28 rounded-lg" />
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 px-0">
+        <div className="flex flex-wrap items-center gap-2 px-4">
+          <Skeleton className="h-8 w-full max-w-64 rounded-lg" />
+          <Skeleton className="ml-auto h-8 w-24 rounded-lg" />
+        </div>
+        <div className="border-y">
+          {Array.from({ length: 5 }, (_, index) => (
+            <div
+              key={index}
+              className="flex h-12 items-center gap-4 border-b px-4 last:border-b-0"
+            >
+              <Skeleton className="size-4 shrink-0 rounded" />
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <Skeleton className="size-7 shrink-0 rounded-full" />
+                <div className="flex flex-col gap-1.5">
+                  <Skeleton className="h-3.5 w-32" />
+                  <Skeleton className="h-3 w-44" />
+                </div>
+              </div>
+              <Skeleton className="hidden h-5 w-16 rounded-full sm:block" />
+              <Skeleton className="hidden h-4 w-20 md:block" />
+              <Skeleton className="hidden h-5 w-16 rounded-full sm:block" />
+              <Skeleton className="size-7 shrink-0 rounded-lg" />
+            </div>
+          ))}
+        </div>
+        <div className="flex items-center justify-between gap-4 px-4">
+          <Skeleton className="h-4 w-32" />
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-8 w-24 rounded-lg" />
+            <Skeleton className="h-8 w-16 rounded-lg" />
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function UserManagement({
   initialUsers,
   initialStorage,
@@ -797,7 +842,6 @@ export function UserManagement({
   const {
     data: users = [],
     error,
-    isLoading: loading,
     mutate,
   } = useSWR<ManagedUser[]>(
     isAdmin ? "admin/users" : null,
@@ -1067,7 +1111,6 @@ export function UserManagement({
       <UserManagementCard
         users={users}
         storageByUser={storageByUser}
-        loading={loading}
         error={error}
         currentUserId={currentUser.id}
         rootUserId={users[0]?.id}

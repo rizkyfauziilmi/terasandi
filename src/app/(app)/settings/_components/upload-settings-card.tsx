@@ -48,7 +48,7 @@ export function UploadSettingsCard({
   initialSettings: StoredUploadSettings;
 }) {
   const [pending, setPending] = useState(false);
-  const { data, error, isLoading, mutate } = useSWR<StoredUploadSettings>(
+  const { data, error, mutate } = useSWR<StoredUploadSettings>(
     "user/upload-settings",
     async () => {
       const response = await fetch("/api/settings/upload");
@@ -136,7 +136,7 @@ export function UploadSettingsCard({
                     type="text"
                     inputMode="numeric"
                     aria-invalid={fieldState.invalid}
-                    disabled={isLoading || pending}
+                    disabled={pending}
                   />
                   <InputGroupAddon align="inline-end">files</InputGroupAddon>
                 </InputGroup>
@@ -154,7 +154,7 @@ export function UploadSettingsCard({
           <div className="flex justify-end border-t pt-4">
             <Button
               type="submit"
-              disabled={pending || isLoading || !form.formState.isDirty}
+              disabled={pending || !form.formState.isDirty}
               aria-busy={pending}
               className="w-full sm:w-auto"
             >

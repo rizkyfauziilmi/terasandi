@@ -47,7 +47,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { UserManagement } from "./user-management";
+import { UserManagement, UserManagementSkeleton } from "./user-management";
 import type { ManagedUser } from "./user-types";
 
 type StatCardProps = {
@@ -143,6 +143,7 @@ export function DashboardSkeleton() {
           <Skeleton key={index} className={`h-20 rounded-xl ${span}`} />
         ))}
       </div>
+      <UserManagementSkeleton />
     </>
   );
 }

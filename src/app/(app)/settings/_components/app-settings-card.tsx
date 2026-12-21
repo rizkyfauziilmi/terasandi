@@ -54,7 +54,7 @@ export function AppSettingsCard({
   initialSettings: StoredSettings;
 }) {
   const [pending, setPending] = useState(false);
-  const { data, error, isLoading, mutate } = useSWR<StoredSettings>(
+  const { data, error, mutate } = useSWR<StoredSettings>(
     "admin/app-settings",
     async () => {
       const response = await fetch("/api/settings/app");
@@ -151,7 +151,7 @@ export function AppSettingsCard({
                       type="text"
                       inputMode="decimal"
                       aria-invalid={fieldState.invalid}
-                      disabled={isLoading || pending}
+                      disabled={pending}
                     />
                     <InputGroupAddon align="inline-end">GB</InputGroupAddon>
                   </InputGroup>
@@ -180,7 +180,7 @@ export function AppSettingsCard({
                       type="text"
                       inputMode="decimal"
                       aria-invalid={fieldState.invalid}
-                      disabled={isLoading || pending}
+                      disabled={pending}
                     />
                     <InputGroupAddon align="inline-end">GB</InputGroupAddon>
                   </InputGroup>
@@ -212,7 +212,7 @@ export function AppSettingsCard({
                       type="text"
                       inputMode="decimal"
                       aria-invalid={fieldState.invalid}
-                      disabled={isLoading || pending}
+                      disabled={pending}
                     />
                     <InputGroupAddon align="inline-end">GB</InputGroupAddon>
                   </InputGroup>
@@ -232,7 +232,7 @@ export function AppSettingsCard({
           <div className="flex justify-end border-t pt-4">
             <Button
               type="submit"
-              disabled={pending || isLoading || !form.formState.isDirty}
+              disabled={pending || !form.formState.isDirty}
               aria-busy={pending}
               className="w-full sm:w-auto"
             >
