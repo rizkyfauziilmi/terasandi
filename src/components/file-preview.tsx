@@ -244,9 +244,12 @@ export function FilePreview({
   // Cache Components hides routes with Activity instead of unmounting them, so
   // display: none does not stop playback. Pause on hide and keep the position.
   useLayoutEffect(() => {
+    const video = videoRef.current;
+    const audio = audioRef.current;
+
     return () => {
-      videoRef.current?.pause();
-      audioRef.current?.pause();
+      video?.pause();
+      audio?.pause();
     };
   }, []);
 
