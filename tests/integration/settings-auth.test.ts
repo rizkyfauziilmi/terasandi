@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { appSetting } from "@/db/schema";
 import { BYTES_PER_GB } from "@/lib/files/record";
 import { getUserSessionsForAdmin } from "@/lib/queries/sessions";
-import { getRootUserId } from "@/lib/queries/user";
+import { getRootUserId, listManagedUsers } from "@/lib/queries/user";
 import {
   getStoredAppSettings,
   setStoredAppSettings,
@@ -98,6 +98,40 @@ describe("root user and admin session queries", () => {
 
     expect(await getRootUserId()).toBe(root.id);
     expect(await getRootUserId()).not.toBe(newer.id);
+  });
+
+  it("lists managed users oldest first with admin fields", async () => {
+    const newer = await createUser({
+      name: "Newer",
+      username: "newer",
+      displayUsername: "Newer",
+      role: "user",
+      createdAt: new Date("2026-02-01T00:00:00.000Z"),
+    });
+    const root = await createUser({
+      name: "Root",
+      username: "root",
+      displayUsername: "Root",
+      role: "admin",
+      banned: true,
+      banReason: "spam",
+      banExpires: new Date("2026-01-02T00:00:00.000Z"),
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    });
+
+    const users = await listManagedUsers();
+
+    expect(users.map((row) => row.id)).toEqual([root.id, newer.id]);
+    expect(users[0]).toMatchObject({
+      id: root.id,
+      name: "Root",
+      username: "root",
+      displayUsername: "Root",
+      role: "admin",
+      banned: true,
+      banReason: "spam",
+      banExpires: new Date("2026-01-02T00:00:00.000Z"),
+    });
   });
 
   it("returns active sessions only, newest first, without exposing tokens", async () => {

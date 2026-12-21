@@ -6,11 +6,11 @@ import { mutate } from "swr";
 import type { RowSelectionState, SortingState } from "@tanstack/react-table";
 
 import {
-  deleteFilesForever,
-  deleteFoldersForever,
+  deleteItemsForever,
   emptyTrash,
   restoreFiles,
   restoreFolders,
+  restoreItems,
 } from "@/app/(app)/actions";
 import {
   DataTable,
@@ -163,24 +163,11 @@ export function TrashFiles({
     setIsBulkRestoring(true);
 
     const { fileIds, folderIds } = splitTrashItems(targets);
-    const [fileResult, folderResult] = await Promise.all([
-      fileIds.length
-        ? restoreFiles(fileIds).catch(() => ({
-            error: "Could not restore file.",
-            ids: [],
-          }))
-        : Promise.resolve({ ids: [] }),
-      folderIds.length
-        ? restoreFolders(folderIds).catch(() => ({
-            error: "Could not restore folder.",
-            ids: [],
-          }))
-        : Promise.resolve({ ids: [] }),
-    ]);
-    const restored = reconcileTrashItems(targets, [
-      ...(fileResult.ids ?? []),
-      ...(folderResult.ids ?? []),
-    ]);
+    const result = await restoreItems({ fileIds, folderIds }).catch(() => ({
+      error: "Could not restore items.",
+      ids: [],
+    }));
+    const restored = reconcileTrashItems(targets, result.ids ?? []);
     const failed = targets.length - restored.length;
 
     setIsBulkRestoring(false);
@@ -214,24 +201,13 @@ export function TrashFiles({
 
     setIsWorking(true);
 
-    const [fileResult, folderResult] = await Promise.all([
-      fileIds.length
-        ? deleteFilesForever(fileIds).catch(() => ({
-            error: "Could not delete file forever.",
-            ids: [],
-          }))
-        : Promise.resolve({ ids: [] }),
-      folderIds.length
-        ? deleteFoldersForever(folderIds).catch(() => ({
-            error: "Could not delete folder forever.",
-            ids: [],
-          }))
-        : Promise.resolve({ ids: [] }),
-    ]);
-    const deleted = reconcileTrashItems(targets, [
-      ...(fileResult.ids ?? []),
-      ...(folderResult.ids ?? []),
-    ]);
+    const result = await deleteItemsForever({ fileIds, folderIds }).catch(
+      () => ({
+        error: "Could not delete items forever.",
+        ids: [],
+      }),
+    );
+    const deleted = reconcileTrashItems(targets, result.ids ?? []);
     const failed = targets.length - deleted.length;
 
     setIsWorking(false);

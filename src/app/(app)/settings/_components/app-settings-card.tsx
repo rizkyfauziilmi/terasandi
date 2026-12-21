@@ -34,7 +34,7 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
-import { getAppSettings, updateAppSettings } from "../actions";
+import { updateAppSettings } from "../actions";
 import {
   appSettingsSchema,
   type AppSettingsValues,
@@ -42,26 +42,31 @@ import {
 
 const TOAST_ID = "settings-app";
 
-type StoredSettings = {
+export type StoredSettings = {
   maxUploadSizeBytes: number;
   storageCapacityBytes: number;
   defaultUserQuotaBytes: number;
 };
 
-export function AppSettingsCard() {
+export function AppSettingsCard({
+  initialSettings,
+}: {
+  initialSettings: StoredSettings;
+}) {
   const [pending, setPending] = useState(false);
-  const { data, error, isLoading, mutate } = useSWR<StoredSettings>(
+  const { data, error, mutate } = useSWR<StoredSettings>(
     "admin/app-settings",
     async () => {
-      const result = await getAppSettings();
+      const response = await fetch("/api/settings/app");
 
-      if (result.error || !result.settings) {
-        throw new Error(result.error ?? "Failed to load app settings");
+      if (!response.ok) {
+        throw new Error("Failed to load app settings");
       }
 
-      return result.settings;
+      return (await response.json()) as StoredSettings;
     },
     {
+      fallbackData: initialSettings,
       onError: (swrError: Error) => notifyError(swrError.message, TOAST_ID),
     },
   );
@@ -146,7 +151,7 @@ export function AppSettingsCard() {
                       type="text"
                       inputMode="decimal"
                       aria-invalid={fieldState.invalid}
-                      disabled={isLoading || pending}
+                      disabled={pending}
                     />
                     <InputGroupAddon align="inline-end">GB</InputGroupAddon>
                   </InputGroup>
@@ -175,7 +180,7 @@ export function AppSettingsCard() {
                       type="text"
                       inputMode="decimal"
                       aria-invalid={fieldState.invalid}
-                      disabled={isLoading || pending}
+                      disabled={pending}
                     />
                     <InputGroupAddon align="inline-end">GB</InputGroupAddon>
                   </InputGroup>
@@ -207,7 +212,7 @@ export function AppSettingsCard() {
                       type="text"
                       inputMode="decimal"
                       aria-invalid={fieldState.invalid}
-                      disabled={isLoading || pending}
+                      disabled={pending}
                     />
                     <InputGroupAddon align="inline-end">GB</InputGroupAddon>
                   </InputGroup>
@@ -227,7 +232,7 @@ export function AppSettingsCard() {
           <div className="flex justify-end border-t pt-4">
             <Button
               type="submit"
-              disabled={pending || isLoading || !form.formState.isDirty}
+              disabled={pending || !form.formState.isDirty}
               aria-busy={pending}
               className="w-full sm:w-auto"
             >

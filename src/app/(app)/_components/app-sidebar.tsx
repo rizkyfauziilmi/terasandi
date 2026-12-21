@@ -29,7 +29,7 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { authClient } from "@/lib/auth/client";
+import { useSession } from "@/lib/auth/session-client";
 import { parseUser } from "@/lib/user/profile";
 import { version } from "../../../../package.json";
 import { SearchInput } from "./search-input";
@@ -57,7 +57,7 @@ const NAV_ITEMS: NavItem[] = [
 
 function SidebarNavMenu({ pathname }: { pathname: string }) {
   const { setOpenMobile } = useSidebar();
-  const { data: session } = authClient.useSession();
+  const { data: session } = useSession();
   const isAdmin = parseUser(session?.user).isAdmin;
   const items = isAdmin ? [DASHBOARD_ITEM, ...NAV_ITEMS] : NAV_ITEMS;
 

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CompassIcon, LogOutIcon, SettingsIcon } from "lucide-react";
 
 import { authClient } from "@/lib/auth/client";
+import { useSession } from "@/lib/auth/session-client";
 import { notifyError } from "@/lib/ui/notify";
 import { parseUser } from "@/lib/user/profile";
 import { UserAvatar } from "@/components/user-avatar";
@@ -55,7 +56,7 @@ function AccountSummary({
 
 export function UserMenu() {
   const router = useRouter();
-  const { data: session } = authClient.useSession();
+  const { data: session } = useSession();
 
   const {
     name,

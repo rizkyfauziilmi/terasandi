@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
-import { createDownloadUrl } from "@/app/(app)/actions";
 import {
   createDataTableSelectColumn,
   DataTableColumnHeader,
@@ -32,11 +31,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   FILE_DATE_FORMAT,
-  FILE_TOAST_ID,
   formatBytes,
   type FileRecord,
 } from "@/lib/files/record";
-import { notifyError } from "@/lib/ui/notify";
 
 import type { DriveItem } from "./drive-item";
 
@@ -125,19 +122,7 @@ function DriveRowActions({
           Preview
         </DropdownMenuItem>
         <DropdownMenuItem
-          onClick={async () => {
-            const result = await createDownloadUrl(file.id).catch(() => null);
-
-            if (!result?.url) {
-              notifyError(
-                result?.error ?? "Could not download file.",
-                FILE_TOAST_ID,
-              );
-              return;
-            }
-
-            window.location.assign(result.url);
-          }}
+          render={<a href={`/api/files/${file.id}/download`} download />}
         >
           <DownloadIcon />
           Download

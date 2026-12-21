@@ -6,13 +6,14 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth/client";
+import { useSession } from "@/lib/auth/session-client";
 import { notifyError, notifySuccess } from "@/lib/ui/notify";
 
 const TOAST_ID = "impersonation";
 
 export function ImpersonationBanner() {
   const router = useRouter();
-  const { data: session } = authClient.useSession();
+  const { data: session } = useSession();
   const [pending, setPending] = useState(false);
   const impersonatedBy = (
     session?.session as { impersonatedBy?: string | null } | undefined

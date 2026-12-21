@@ -8,7 +8,7 @@ import {
   UserPlusIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import useSWR from "swr";
 import type { RowSelectionState, SortingState } from "@tanstack/react-table";
@@ -21,6 +21,7 @@ import {
   useDataTable,
 } from "@/components/data-table";
 import { authClient } from "@/lib/auth/client";
+import { useSession } from "@/lib/auth/session-client";
 import { parseGbInput, toGbString } from "@/lib/files/gb-input";
 import { BYTES_PER_GB, formatBytes } from "@/lib/files/record";
 import type { UserStorageSummary } from "@/lib/queries/storage";
@@ -73,9 +74,10 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { getUserStorage, updateUserQuota } from "../actions";
+import { updateUserQuota } from "../actions";
 import { BAN_DURATION_OPTIONS, banSchema, type BanValues } from "./ban-schema";
 import { quotaSchema, type QuotaValues } from "./quota-schema";
 import { createUserColumns, type UserTableRow } from "./user-columns";
@@ -92,7 +94,6 @@ const TOAST_ID = "dashboard-users";
 type UserManagementCardProps = {
   users: ManagedUser[];
   storageByUser: Map<string, UserStorageSummary>;
-  loading: boolean;
   error: unknown;
   currentUserId: string | null;
   rootUserId: string | undefined;
@@ -109,7 +110,6 @@ type UserManagementCardProps = {
 function UserManagementCard({
   users,
   storageByUser,
-  loading,
   error,
   currentUserId,
   rootUserId,
@@ -233,11 +233,7 @@ function UserManagementCard({
                       colSpan={table.getVisibleLeafColumns().length}
                       className="h-16 pl-4 text-muted-foreground"
                     >
-                      {loading
-                        ? "Loading users..."
-                        : error
-                          ? "Failed to load users."
-                          : "No users yet."}
+                      {error ? "Failed to load users." : "No users yet."}
                     </TableCell>
                   </TableRow>
                 }
@@ -772,9 +768,65 @@ function ConfirmActionDialog({
   );
 }
 
-export function UserManagement() {
+export function UserManagementSkeleton() {
+  return (
+    <Card aria-hidden="true">
+      <CardHeader className="border-b [.border-b]:pb-4">
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-5 w-40" />
+          <Skeleton className="h-4 w-56" />
+        </div>
+        <CardAction>
+          <Skeleton className="h-8 w-28 rounded-lg" />
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 px-0">
+        <div className="flex flex-wrap items-center gap-2 px-4">
+          <Skeleton className="h-8 w-full max-w-64 rounded-lg" />
+          <Skeleton className="ml-auto h-8 w-24 rounded-lg" />
+        </div>
+        <div className="border-y">
+          {Array.from({ length: 5 }, (_, index) => (
+            <div
+              key={index}
+              className="flex h-12 items-center gap-4 border-b px-4 last:border-b-0"
+            >
+              <Skeleton className="size-4 shrink-0 rounded" />
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <Skeleton className="size-7 shrink-0 rounded-full" />
+                <div className="flex flex-col gap-1.5">
+                  <Skeleton className="h-3.5 w-32" />
+                  <Skeleton className="h-3 w-44" />
+                </div>
+              </div>
+              <Skeleton className="hidden h-5 w-16 rounded-full sm:block" />
+              <Skeleton className="hidden h-4 w-20 md:block" />
+              <Skeleton className="hidden h-5 w-16 rounded-full sm:block" />
+              <Skeleton className="size-7 shrink-0 rounded-lg" />
+            </div>
+          ))}
+        </div>
+        <div className="flex items-center justify-between gap-4 px-4">
+          <Skeleton className="h-4 w-32" />
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-8 w-24 rounded-lg" />
+            <Skeleton className="h-8 w-16 rounded-lg" />
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function UserManagement({
+  initialUsers,
+  initialStorage,
+}: {
+  initialUsers: ManagedUser[];
+  initialStorage: UserStorageSummary[];
+}) {
   const router = useRouter();
-  const { data: session } = authClient.useSession();
+  const { data: session } = useSession();
   const currentUser = parseUser(session?.user);
   const isAdmin = currentUser.isAdmin;
 
@@ -790,7 +842,6 @@ export function UserManagement() {
   const {
     data: users = [],
     error,
-    isLoading: loading,
     mutate,
   } = useSWR<ManagedUser[]>(
     isAdmin ? "admin/users" : null,
@@ -806,6 +857,7 @@ export function UserManagement() {
       return (data?.users ?? []) as ManagedUser[];
     },
     {
+      fallbackData: initialUsers,
       onError: (error: Error) => notifyError(error.message, TOAST_ID),
     },
   );
@@ -815,15 +867,16 @@ export function UserManagement() {
   >(
     isAdmin ? "admin/storage" : null,
     async () => {
-      const result = await getUserStorage();
+      const response = await fetch("/api/dashboard/storage");
 
-      if (result.error || !result.storage) {
-        throw new Error(result.error ?? "Failed to load storage");
+      if (!response.ok) {
+        throw new Error("Failed to load storage");
       }
 
-      return result.storage;
+      return (await response.json()) as UserStorageSummary[];
     },
     {
+      fallbackData: initialStorage,
       onError: (error: Error) => notifyError(error.message, TOAST_ID),
     },
   );
@@ -833,10 +886,10 @@ export function UserManagement() {
     [storage],
   );
 
-  function refresh() {
+  const refresh = useCallback(() => {
     void mutate();
     void mutateStorage();
-  }
+  }, [mutate, mutateStorage]);
 
   async function handleQuotaChange(values: QuotaValues) {
     if (!quotaUser) {
@@ -907,20 +960,23 @@ export function UserManagement() {
     setResetUser(null);
   }
 
-  async function handleRoleChange(user: ManagedUser, role: UserRole) {
-    const { error } = await authClient.admin.setRole({
-      userId: user.id,
-      role,
-    });
+  const handleRoleChange = useCallback(
+    async (user: ManagedUser, role: UserRole) => {
+      const { error } = await authClient.admin.setRole({
+        userId: user.id,
+        role,
+      });
 
-    if (error) {
-      notifyError(error.message ?? "Failed to change role", TOAST_ID);
-      return;
-    }
+      if (error) {
+        notifyError(error.message ?? "Failed to change role", TOAST_ID);
+        return;
+      }
 
-    notifySuccess(`${user.name} is now ${role}.`, TOAST_ID);
-    refresh();
-  }
+      notifySuccess(`${user.name} is now ${role}.`, TOAST_ID);
+      refresh();
+    },
+    [refresh],
+  );
 
   async function handleBan(values: BanValues) {
     if (!banUser) {
@@ -961,20 +1017,23 @@ export function UserManagement() {
     refresh();
   }
 
-  async function handleImpersonate(user: ManagedUser) {
-    const { error } = await authClient.admin.impersonateUser({
-      userId: user.id,
-    });
+  const handleImpersonate = useCallback(
+    async (user: ManagedUser) => {
+      const { error } = await authClient.admin.impersonateUser({
+        userId: user.id,
+      });
 
-    if (error) {
-      notifyError(error.message ?? "Failed to impersonate user", TOAST_ID);
-      return;
-    }
+      if (error) {
+        notifyError(error.message ?? "Failed to impersonate user", TOAST_ID);
+        return;
+      }
 
-    notifySuccess(`Impersonating ${user.name}.`, TOAST_ID);
-    router.replace("/");
-    router.refresh();
-  }
+      notifySuccess(`Impersonating ${user.name}.`, TOAST_ID);
+      router.replace("/");
+      router.refresh();
+    },
+    [router],
+  );
 
   async function handleRemove(user: ManagedUser) {
     const { error } = await authClient.admin.removeUser({ userId: user.id });
@@ -1052,7 +1111,6 @@ export function UserManagement() {
       <UserManagementCard
         users={users}
         storageByUser={storageByUser}
-        loading={loading}
         error={error}
         currentUserId={currentUser.id}
         rootUserId={users[0]?.id}

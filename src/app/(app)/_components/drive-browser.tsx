@@ -71,8 +71,7 @@ import {
   renameFile,
   renameFolder,
   setStarred,
-  trashFiles,
-  trashFolders,
+  trashItems,
 } from "@/app/(app)/actions";
 import {
   type FolderCrumb,
@@ -754,24 +753,11 @@ export function DriveBrowser({
 
     setIsDeleting(true);
 
-    const [fileResult, folderResult] = await Promise.all([
-      fileIds.length
-        ? trashFiles(fileIds).catch(() => ({
-            error: "Could not move file to trash.",
-            ids: [],
-          }))
-        : Promise.resolve({ ids: [] }),
-      folderIds.length
-        ? trashFolders(folderIds).catch(() => ({
-            error: "Could not move folder to trash.",
-            ids: [],
-          }))
-        : Promise.resolve({ ids: [] }),
-    ]);
-    const trashedIds = new Set([
-      ...(fileResult.ids ?? []),
-      ...(folderResult.ids ?? []),
-    ]);
+    const result = await trashItems({ fileIds, folderIds }).catch(() => ({
+      error: "Could not move items to trash.",
+      ids: [],
+    }));
+    const trashedIds = new Set(result.ids ?? []);
     const trashed = targets.filter((item) => trashedIds.has(item.record.id));
     const failed = targets.length - trashed.length;
 

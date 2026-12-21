@@ -30,7 +30,7 @@ import {
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
-import { getUploadSettings, updateUploadSettings } from "../actions";
+import { updateUploadSettings } from "../actions";
 import {
   uploadSettingsSchema,
   type UploadSettingsValues,
@@ -38,24 +38,29 @@ import {
 
 const TOAST_ID = "settings-uploads";
 
-type StoredUploadSettings = {
+export type StoredUploadSettings = {
   concurrency: number;
 };
 
-export function UploadSettingsCard() {
+export function UploadSettingsCard({
+  initialSettings,
+}: {
+  initialSettings: StoredUploadSettings;
+}) {
   const [pending, setPending] = useState(false);
-  const { data, error, isLoading, mutate } = useSWR<StoredUploadSettings>(
+  const { data, error, mutate } = useSWR<StoredUploadSettings>(
     "user/upload-settings",
     async () => {
-      const result = await getUploadSettings();
+      const response = await fetch("/api/settings/upload");
 
-      if (result.error || !result.settings) {
-        throw new Error(result.error ?? "Failed to load upload settings");
+      if (!response.ok) {
+        throw new Error("Failed to load upload settings");
       }
 
-      return result.settings;
+      return (await response.json()) as StoredUploadSettings;
     },
     {
+      fallbackData: initialSettings,
       onError: (swrError: Error) => notifyError(swrError.message, TOAST_ID),
     },
   );
@@ -131,7 +136,7 @@ export function UploadSettingsCard() {
                     type="text"
                     inputMode="numeric"
                     aria-invalid={fieldState.invalid}
-                    disabled={isLoading || pending}
+                    disabled={pending}
                   />
                   <InputGroupAddon align="inline-end">files</InputGroupAddon>
                 </InputGroup>
@@ -149,7 +154,7 @@ export function UploadSettingsCard() {
           <div className="flex justify-end border-t pt-4">
             <Button
               type="submit"
-              disabled={pending || isLoading || !form.formState.isDirty}
+              disabled={pending || !form.formState.isDirty}
               aria-busy={pending}
               className="w-full sm:w-auto"
             >

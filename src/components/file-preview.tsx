@@ -22,7 +22,7 @@ import { FileTypeIcon } from "@/components/file-icon";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { createDownloadUrl, markFileViewed } from "@/app/(app)/actions";
+import { markFileViewed } from "@/app/(app)/actions";
 import { copyText } from "@/lib/ui/clipboard";
 import { languageForFile } from "@/lib/files/highlight";
 import { canRenderMarkdown } from "@/lib/files/markdown";
@@ -58,28 +58,12 @@ function DownloadButton({
   file: FileRecord;
   downloadUrl?: string;
 }) {
-  if (downloadUrl) {
-    return (
-      <Button nativeButton={false} render={<a href={downloadUrl} />}>
-        <DownloadIcon data-icon="inline-start" />
-        Download
-      </Button>
-    );
-  }
-
   return (
     <Button
-      type="button"
-      onClick={async () => {
-        const result = await createDownloadUrl(file.id).catch(() => null);
-
-        if (!result?.url) {
-          notifyError(result?.error ?? "Could not download file.");
-          return;
-        }
-
-        window.location.assign(result.url);
-      }}
+      nativeButton={false}
+      render={
+        <a href={downloadUrl ?? `/api/files/${file.id}/download`} download />
+      }
     >
       <DownloadIcon data-icon="inline-start" />
       Download
@@ -260,9 +244,12 @@ export function FilePreview({
   // Cache Components hides routes with Activity instead of unmounting them, so
   // display: none does not stop playback. Pause on hide and keep the position.
   useLayoutEffect(() => {
+    const video = videoRef.current;
+    const audio = audioRef.current;
+
     return () => {
-      videoRef.current?.pause();
-      audioRef.current?.pause();
+      video?.pause();
+      audio?.pause();
     };
   }, []);
 

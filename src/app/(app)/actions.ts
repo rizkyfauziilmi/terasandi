@@ -32,7 +32,6 @@ import {
 import {
   extensionOf,
   formatBytes,
-  readResponse,
   safeMimeType,
   serializeFile,
   SHARE_EXPIRY_OPTIONS,
@@ -46,7 +45,6 @@ import { getUserUploadConcurrency } from "@/lib/settings/user-settings";
 import { markTourCompleted } from "@/lib/tour/status";
 import { hashSharePassword } from "@/lib/files/share-access";
 import {
-  createReadUrl,
   createUploadUrl,
   deleteObjects,
   ensureBucket,
@@ -115,31 +113,6 @@ function revalidateFilePages(ids?: string | string[]) {
   for (const id of previewIds) {
     revalidatePath(`/files/${id}/preview`);
   }
-}
-
-// Minted on click, so an old link cannot be replayed after the owner signs out
-// and the URL never travels with the list.
-export async function createDownloadUrl(
-  id: string,
-): Promise<{ error?: string; url?: string }> {
-  const userId = await currentUserId();
-
-  if (!userId) {
-    return { error: "Unauthorized" };
-  }
-
-  const row = await getFileById(id, userId);
-
-  if (!row) {
-    return { error: "File not found" };
-  }
-
-  return {
-    url: await createReadUrl(
-      row.storageKey,
-      readResponse(row.mimeType, row.name, false),
-    ),
-  };
 }
 
 // Releases reservations after failed uploads so retries are not blocked by them.
@@ -1407,28 +1380,6 @@ export async function trashFiles(ids: string[]): Promise<BulkFileResult> {
   return { ids: trashedIds };
 }
 
-export async function trashFolders(ids: string[]): Promise<BulkFileResult> {
-  const userId = await currentUserId();
-
-  if (!userId) {
-    return { error: "Unauthorized" };
-  }
-
-  const folderIds = normalizeFileIds(ids);
-
-  if (!folderIds.length) {
-    return { ids: [] };
-  }
-
-  const result = await trashUnit.trashFolders(userId, folderIds);
-
-  if (result.folderIds.length) {
-    revalidateFilePages(result.fileIds);
-  }
-
-  return { ids: result.folderIds };
-}
-
 export async function restoreFolders(ids: string[]): Promise<BulkFileResult> {
   const userId = await currentUserId();
 
@@ -1449,33 +1400,6 @@ export async function restoreFolders(ids: string[]): Promise<BulkFileResult> {
   }
 
   return { ids: restoredIds };
-}
-
-export async function deleteFoldersForever(
-  ids: string[],
-): Promise<BulkFileResult> {
-  const userId = await currentUserId();
-
-  if (!userId) {
-    return { error: "Unauthorized" };
-  }
-
-  const folderIds = normalizeFileIds(ids);
-
-  if (!folderIds.length) {
-    return { ids: [] };
-  }
-
-  const rootIds = await trashUnit.deleteFoldersForever(userId, folderIds);
-
-  if (!rootIds.length) {
-    return { ids: [] };
-  }
-
-  revalidateFilePages();
-  revalidatePath("/", "layout");
-
-  return { ids: rootIds };
 }
 
 export async function restoreFiles(ids: string[]): Promise<BulkFileResult> {
@@ -1501,31 +1425,128 @@ export async function restoreFiles(ids: string[]): Promise<BulkFileResult> {
 }
 
 // Only rows already in the trash can be purged, so ids alone cannot skip it.
-export async function deleteFilesForever(
-  ids: string[],
-): Promise<BulkFileResult> {
+export async function trashItems(input: {
+  fileIds: string[];
+  folderIds: string[];
+}): Promise<BulkFileResult> {
   const userId = await currentUserId();
 
   if (!userId) {
     return { error: "Unauthorized" };
   }
 
-  const fileIds = normalizeFileIds(ids);
+  const fileIds = normalizeFileIds(input?.fileIds ?? []);
+  const folderIds = normalizeFileIds(input?.folderIds ?? []);
 
-  if (!fileIds.length) {
+  if (!fileIds.length && !folderIds.length) {
     return { ids: [] };
   }
 
-  const rowIds = await trashUnit.deleteFilesForever(userId, fileIds);
+  const [fileResult, folderResult] = await Promise.allSettled([
+    fileIds.length ? trashUnit.trashFiles(userId, fileIds) : [],
+    folderIds.length
+      ? trashUnit.trashFolders(userId, folderIds)
+      : { folderIds: [], fileIds: [] },
+  ]);
 
-  if (!rowIds.length) {
+  if (fileResult.status === "rejected" && folderResult.status === "rejected") {
+    return { error: "Could not move items to trash." };
+  }
+
+  const trashedFileIds =
+    fileResult.status === "fulfilled" ? fileResult.value : [];
+  const trashedFolders =
+    folderResult.status === "fulfilled"
+      ? folderResult.value
+      : { folderIds: [], fileIds: [] };
+  const ids = [...trashedFileIds, ...trashedFolders.folderIds];
+
+  if (ids.length) {
+    revalidateFilePages([...trashedFileIds, ...trashedFolders.fileIds]);
+  }
+
+  return { ids };
+}
+
+export async function restoreItems(input: {
+  fileIds: string[];
+  folderIds: string[];
+}): Promise<BulkFileResult> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  const fileIds = normalizeFileIds(input?.fileIds ?? []);
+  const folderIds = normalizeFileIds(input?.folderIds ?? []);
+
+  if (!fileIds.length && !folderIds.length) {
     return { ids: [] };
   }
 
-  revalidateFilePages(rowIds);
+  const [fileResult, folderResult] = await Promise.allSettled([
+    fileIds.length ? trashUnit.restoreFiles(userId, fileIds) : [],
+    folderIds.length ? trashUnit.restoreFolders(userId, folderIds) : [],
+  ]);
+
+  if (fileResult.status === "rejected" && folderResult.status === "rejected") {
+    return { error: "Could not restore items." };
+  }
+
+  const restoredFileIds =
+    fileResult.status === "fulfilled" ? fileResult.value : [];
+  const restoredFolderIds =
+    folderResult.status === "fulfilled" ? folderResult.value : [];
+  const ids = [...restoredFileIds, ...restoredFolderIds];
+
+  if (ids.length) {
+    revalidateFilePages(restoredFileIds);
+  }
+
+  return { ids };
+}
+
+export async function deleteItemsForever(input: {
+  fileIds: string[];
+  folderIds: string[];
+}): Promise<BulkFileResult> {
+  const userId = await currentUserId();
+
+  if (!userId) {
+    return { error: "Unauthorized" };
+  }
+
+  const fileIds = normalizeFileIds(input?.fileIds ?? []);
+  const folderIds = normalizeFileIds(input?.folderIds ?? []);
+
+  if (!fileIds.length && !folderIds.length) {
+    return { ids: [] };
+  }
+
+  const [fileResult, folderResult] = await Promise.allSettled([
+    fileIds.length ? trashUnit.deleteFilesForever(userId, fileIds) : [],
+    folderIds.length ? trashUnit.deleteFoldersForever(userId, folderIds) : [],
+  ]);
+
+  if (fileResult.status === "rejected" && folderResult.status === "rejected") {
+    return { error: "Could not delete items forever." };
+  }
+
+  const deletedFileIds =
+    fileResult.status === "fulfilled" ? fileResult.value : [];
+  const deletedFolderIds =
+    folderResult.status === "fulfilled" ? folderResult.value : [];
+  const ids = [...deletedFileIds, ...deletedFolderIds];
+
+  if (!ids.length) {
+    return { ids: [] };
+  }
+
+  revalidateFilePages(deletedFileIds);
   revalidatePath("/", "layout");
 
-  return { ids: rowIds };
+  return { ids };
 }
 
 export async function emptyTrash(): Promise<{ error?: string }> {
